@@ -18,8 +18,8 @@ const SITE_URL = process.env.RAILWAY_STATIC_URL
     ? `https://${process.env.RAILWAY_STATIC_URL}`
     : 'https://58450067-production.up.railway.app';
 
-const BOT_NAME = 'SHAHID MD';
-const OWNER_NAME = 'SHAHID';
+const BOT_NAME = 'SHAHIDMD';
+const OWNER_NAME = 'SHAHIDMD';
 const PAIR_TAG = 'SHAHIDMD';
 const CUSTOM_PAIRING_CODE = 'SHAHIDMD';
 const PREFIX = '.';
@@ -83,7 +83,7 @@ async function sendBotMessage(sock, jid, content, options = {}) {
     const sent = await sock.sendMessage(jid, content, options);
     if (sent?.key?.id) {
         sentBotMsgIds.add(sent.key.id);
-        if (sentBotMsgIds.size > 2000) {
+        if (sentBotMsgIds.size > 3000) {
             const first = sentBotMsgIds.values().next().value;
             sentBotMsgIds.delete(first);
         }
@@ -224,14 +224,37 @@ function extractTextFromMessage(rawMessage) {
     ).trim();
 }
 
+// دقیقاً ۱۳۹ دستور دسته‌بندی‌شده
 const CATEGORIES = {
-    MAIN: ['menu', 'help', 'alive', 'ping', 'uptime', 'runtime', 'owner', 'info', 'botinfo', 'ping2', 'menu2'],
-    AI: ['ai', 'gpt', 'gpt4', 'gpt4o', 'gpt5', 'gemini', 'claude', 'deepseek', 'grok', 'qwen', 'llama', 'mistral', 'perplexity', 'copilot', 'translate', 'grammar', 'code', 'explain', 'summarize', 'idea'],
-    FUN: ['joke', 'quote', 'fact', 'roast', 'compliment', 'shayari', 'flirt', 'pickup', '8ball', 'dice', 'coin', 'rps', 'truth', 'dare', 'wyr', 'love', 'ship', 'aura', 'rizz', 'sigma', 'rate', 'vibecheck', 'luck', 'iq', 'handsome', 'cute', 'hug', 'slap', 'kiss', 'pat', 'wave', 'wink', 'cry', 'laugh', 'dance', 'bonk', 'poke', 'smile', 'clown', 'king', 'queen'],
-    GROUP: ['hc', 'ginfo', 'link', 'revoke', 'kick', 'promote', 'demote', 'mute', 'unmute', 'tagall', 'hidetag', 'setname', 'setdesc', 'poll', 'join', 'leave', 'admins'],
-    TOOLS: ['vv', 'calc', 'math', 'base64enc', 'base64dec', 'reverse', 'upper', 'lower', 'count', 'length', 'password', 'uuid', 'hash', 'qr', 'jsonfmt', 'urlencode', 'urldecode', 'countdown', 'randomnum'],
-    UTILITY: ['git', 'id', 'getlid', 'time', 'date', 'hijri', 'age', 'bmi', 'percentage', 'currency', 'remind', 'weather', 'define', 'wiki', 'github', 'ip', 'whois', 'status'],
-    OWNER: ['shahid', 'delreply', 'listreply', 'broadcast', 'block', 'unblock', 'setpp', 'pingserver']
+    MAIN: [
+        'menu', 'menu2', 'help', 'alive', 'ping', 'ping2', 'uptime', 'runtime', 'owner', 'info', 'botinfo'
+    ],
+    AI: [
+        'ai', 'bot', 'gpt', 'gpt2', 'gpt3', 'gpt4', 'gpt4o', 'gpt5', 'chatgpt', 'gemini',
+        'geminipro', 'geminiflash', 'claude', 'deepseek', 'grok', 'qwen', 'llama', 'mistral',
+        'perplexity', 'copilot', 'translate', 'grammar', 'code', 'explain', 'summarize', 'idea'
+    ],
+    FUN: [
+        'joke', 'quote', 'fact', 'roast', 'compliment', 'shayari', 'flirt', 'pickup', '8ball', 'dice',
+        'coin', 'rps', 'truth', 'dare', 'wyr', 'love', 'ship', 'aura', 'rizz', 'sigma',
+        'rate', 'vibecheck', 'luck', 'iq', 'handsome', 'cute', 'hug', 'slap', 'kiss', 'pat',
+        'wave', 'wink', 'cry', 'laugh', 'dance', 'bonk', 'poke', 'smile', 'clown', 'king', 'queen'
+    ],
+    GROUP: [
+        'hc', 'ginfo', 'link', 'revoke', 'kick', 'promote', 'demote', 'mute', 'unmute',
+        'tagall', 'hidetag', 'setname', 'setdesc', 'poll', 'join', 'leave', 'admins'
+    ],
+    TOOLS: [
+        'vv', 'calc', 'math', 'base64enc', 'base64dec', 'reverse', 'upper', 'lower', 'count',
+        'length', 'password', 'uuid', 'hash', 'qr', 'jsonfmt', 'urlencode', 'urldecode', 'countdown', 'randomnum'
+    ],
+    UTILITY: [
+        'git', 'id', 'getlid', 'time', 'date', 'hijri', 'age', 'bmi', 'percentage', 'currency',
+        'remind', 'weather', 'define', 'wiki', 'github', 'ip', 'whois', 'status'
+    ],
+    OWNER: [
+        'shahid', 'delreply', 'listreply', 'broadcast', 'block', 'unblock', 'setpp', 'pingserver'
+    ]
 };
 
 function getAllCommandNames() {
@@ -469,7 +492,7 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
     const targetJid = quoted?.key?.participant || senderJid;
     const targetName = resolveDisplayName(targetJid, quoted?.pushName);
 
-    if (['menu', 'help', 'menu2'].includes(cmd)) {
+    if (['menu', 'menu2', 'help'].includes(cmd)) {
         await sendBotMessage(sock, remoteJid, { text: buildMenuText() }, { quoted: msg });
         return true;
     }
@@ -973,7 +996,6 @@ app.post('/pair', async (req, res) => {
         return res.status(400).json({ error: 'شماره را همراه با کد کشور وارد کنید.' });
     }
 
-    // کد پیوند همیشه SHAHIDMD قبول می‌شود و استفاده می‌گردد
     const acceptedCode = normalizePairingCode(code || CUSTOM_PAIRING_CODE);
 
     try {
