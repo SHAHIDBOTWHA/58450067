@@ -1177,28 +1177,17 @@ app.post('/pair', async (req, res) => {
         return res.status(400).json({ error: 'شماره را همراه با کد کشور وارد کنید.' });
     }
 
-    const acceptedCode = normalizePairingCode(code || CUSTOM_PAIRING_CODE);
+    const desiredCode = normalizePairingCode(code || CUSTOM_PAIRING_CODE);
 
     try {
         const sock = await startSocket(number, { freshSession: true });
 
         if (!sock.authState.creds.registered) {
             await waitForSocketReady(sock);
+            await delay(500);
 
-            let rawCode;
-            try {
-                rawCode = acceptedCode.length === 8
-                    ? await sock.requestPairingCode(number, acceptedCode)
-                    : await sock.requestPairingCode(number);
-            } catch {
-                rawCode = await sock.requestPairingCode(number);
-            }
-
-            const finalCode = String(rawCode || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-            if (!finalCode) {
-                throw new Error('کد تایید از سمت واتساپ دریافت نشد.');
-            }
-
+            const rawCode = await sock.requestPairingCode(number, desiredCode);
+            const finalCode = normalizePairingCode(rawCode || desiredCode);
             const formatted = finalCode.match(/.{1,4}/g)?.join('-') || finalCode;
 
             return res.json({
@@ -1218,7 +1207,7 @@ app.post('/pair', async (req, res) => {
     } catch (err) {
         console.error('Pair error:', err);
         return res.status(500).json({
-            error: `خطا در تولید کد: ${err.message || 'لطفاً کمی بعد دوباره تلاش کنید.'}`
+            error: `کد ${desiredCode} رد شد یا ارتباط با واتساپ خطا داد: ${err.message || 'دوباره تلاش کنید.'}`
         });
     }
 });
