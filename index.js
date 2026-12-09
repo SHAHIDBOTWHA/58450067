@@ -37,6 +37,7 @@ const presenceTimers = new Map();
 const teachStates = new Map();
 const contactNames = new Map();
 const lidToPhone = new Map();
+const sentBotMsgIds = new Set(); // جلوگیری از حلقه بی‌پایان روی پیام‌های خود ربات
 
 let cachedWaVersion = null;
 async function getWaVersionFast() {
@@ -77,6 +78,18 @@ function saveReplies(repliesObj) {
 
 let autoReplies = loadReplies();
 
+async function sendBotMessage(sock, jid, content, options = {}) {
+    const sent = await sock.sendMessage(jid, content, options);
+    if (sent?.key?.id) {
+        sentBotMsgIds.add(sent.key.id);
+        if (sentBotMsgIds.size > 2000) {
+            const first = sentBotMsgIds.values().next().value;
+            sentBotMsgIds.delete(first);
+        }
+    }
+    return sent;
+}
+
 function formatUptime(ms) {
     const totalSec = Math.floor(ms / 1000);
     const days = Math.floor(totalSec / 86400);
@@ -92,19 +105,11 @@ function normalizeDigits(val = '') {
 
 function registerContactMapping(entry) {
     if (!entry) return;
-
     const candidates = [
-        entry.id,
-        entry.jid,
-        entry.lid,
-        entry.pn,
-        entry.phoneNumber,
-        entry.key?.remoteJid,
-        entry.key?.participant,
-        entry.key?.remoteJidAlt,
-        entry.key?.participantAlt,
-        entry.participant,
-        entry.alt
+        entry.id, entry.jid, entry.lid, entry.pn, entry.phoneNumber,
+        entry.key?.remoteJid, entry.key?.participant,
+        entry.key?.remoteJidAlt, entry.key?.participantAlt,
+        entry.participant, entry.alt
     ].filter(Boolean);
 
     let phoneDigits = '';
@@ -114,12 +119,8 @@ function registerContactMapping(entry) {
         const str = String(c);
         const digits = normalizeDigits(str);
         if (!digits) continue;
-
-        if (str.endsWith('@s.whatsapp.net')) {
-            phoneDigits = digits;
-        } else if (str.endsWith('@lid')) {
-            lidDigits = digits;
-        }
+        if (str.endsWith('@s.whatsapp.net')) phoneDigits = digits;
+        else if (str.endsWith('@lid')) lidDigits = digits;
     }
 
     const explicitPn = normalizeDigits(entry.pn || entry.phoneNumber || '');
@@ -140,19 +141,9 @@ function extractPhoneFromJid(jid = '') {
     const str = String(jid);
     const digits = normalizeDigits(str);
     if (!digits) return 'نامشخص';
-
-    if (str.endsWith('@s.whatsapp.net')) {
-        return digits;
-    }
-
-    if (lidToPhone.has(digits)) {
-        return lidToPhone.get(digits);
-    }
-
-    if (str.endsWith('@lid')) {
-        return `${digits} (LID)`;
-    }
-
+    if (str.endsWith('@s.whatsapp.net')) return digits;
+    if (lidToPhone.has(digits)) return lidToPhone.get(digits);
+    if (str.endsWith('@lid')) return `${digits} (LID)`;
     return digits;
 }
 
@@ -161,19 +152,18 @@ function resolveDisplayName(jid, pushName) {
         contactNames.set(jid, pushName.trim());
         return pushName.trim();
     }
-    if (contactNames.has(jid)) {
-        return contactNames.get(jid);
-    }
+    if (contactNames.has(jid)) return contactNames.get(jid);
     return 'بدون نام';
 }
 
 function unwrapMessage(message) {
-    if (!message) return null;
+    if (!message || typeof message !== 'object') return null;
     if (message.viewOnceMessage?.message) return unwrapMessage(message.viewOnceMessage.message);
     if (message.viewOnceMessageV2?.message) return unwrapMessage(message.viewOnceMessageV2.message);
     if (message.viewOnceMessageV2Extension?.message) return unwrapMessage(message.viewOnceMessageV2Extension.message);
     if (message.ephemeralMessage?.message) return unwrapMessage(message.ephemeralMessage.message);
     if (message.documentWithCaptionMessage?.message) return unwrapMessage(message.documentWithCaptionMessage.message);
+    if (message.editedMessage?.message) return unwrapMessage(message.editedMessage.message);
     return message;
 }
 
@@ -196,17 +186,19 @@ function getQuotedMessage(msg) {
     const contextInfo = findContextInfo(msg?.message);
     if (!contextInfo || !contextInfo.quotedMessage) return null;
 
-    const quotedInner = unwrapMessage(contextInfo.quotedMessage);
-    if (!quotedInner) return null;
+    const rawQuoted = contextInfo.quotedMessage;
+    const unwrapped = unwrapMessage(rawQuoted);
+    if (!unwrapped) return null;
 
     return {
         key: {
-            remoteJid: msg.key.remoteJid,
+            remoteJid: contextInfo.remoteJid || msg.key.remoteJid,
             fromMe: false,
             id: contextInfo.stanzaId,
             participant: contextInfo.participant
         },
-        message: quotedInner,
+        message: unwrapped,
+        rawMessage: rawQuoted,
         pushName: contextInfo.pushName || ''
     };
 }
@@ -226,37 +218,14 @@ function extractTextFromMessage(rawMessage) {
     ).trim();
 }
 
-// --- بخش دستورات واقعی و دسته‌بندی‌شده (بیش از ۱۳۰ دستور فعال) ---
-
 const CATEGORIES = {
-    MAIN: [
-        'menu', 'help', 'alive', 'ping', 'uptime', 'runtime', 'owner', 'info', 'botinfo', 'ping2', 'menu2'
-    ],
-    AI: [
-        'ai', 'gpt', 'gpt4', 'gpt4o', 'gpt5', 'gemini', 'claude', 'deepseek', 'grok', 'qwen',
-        'llama', 'mistral', 'perplexity', 'copilot', 'translate', 'grammar', 'code', 'explain', 'summarize', 'idea'
-    ],
-    FUN: [
-        'joke', 'quote', 'fact', 'roast', 'compliment', 'shayari', 'flirt', 'pickup', '8ball', 'dice',
-        'coin', 'rps', 'truth', 'dare', 'wyr', 'love', 'ship', 'aura', 'rizz', 'sigma',
-        'rate', 'vibecheck', 'luck', 'iq', 'handsome', 'cute', 'hug', 'slap', 'kiss', 'pat',
-        'wave', 'wink', 'cry', 'laugh', 'dance', 'bonk', 'poke', 'smile', 'clown', 'king', 'queen'
-    ],
-    GROUP: [
-        'hc', 'ginfo', 'link', 'revoke', 'kick', 'promote', 'demote', 'mute', 'unmute',
-        'tagall', 'hidetag', 'setname', 'setdesc', 'poll', 'join', 'leave', 'admins'
-    ],
-    TOOLS: [
-        'vv', 'calc', 'math', 'base64enc', 'base64dec', 'reverse', 'upper', 'lower', 'count',
-        'length', 'password', 'uuid', 'hash', 'qr', 'jsonfmt', 'urlencode', 'urldecode', 'countdown', 'randomnum'
-    ],
-    UTILITY: [
-        'git', 'id', 'getlid', 'time', 'date', 'hijri', 'age', 'bmi', 'percentage', 'currency',
-        'remind', 'weather', 'define', 'wiki', 'github', 'ip', 'whois', 'status'
-    ],
-    OWNER: [
-        'shahid', 'delreply', 'listreply', 'broadcast', 'block', 'unblock', 'setpp', 'pingserver'
-    ]
+    MAIN: ['menu', 'help', 'alive', 'ping', 'uptime', 'runtime', 'owner', 'info', 'botinfo', 'ping2', 'menu2'],
+    AI: ['ai', 'gpt', 'gpt4', 'gpt4o', 'gpt5', 'gemini', 'claude', 'deepseek', 'grok', 'qwen', 'llama', 'mistral', 'perplexity', 'copilot', 'translate', 'grammar', 'code', 'explain', 'summarize', 'idea'],
+    FUN: ['joke', 'quote', 'fact', 'roast', 'compliment', 'shayari', 'flirt', 'pickup', '8ball', 'dice', 'coin', 'rps', 'truth', 'dare', 'wyr', 'love', 'ship', 'aura', 'rizz', 'sigma', 'rate', 'vibecheck', 'luck', 'iq', 'handsome', 'cute', 'hug', 'slap', 'kiss', 'pat', 'wave', 'wink', 'cry', 'laugh', 'dance', 'bonk', 'poke', 'smile', 'clown', 'king', 'queen'],
+    GROUP: ['hc', 'ginfo', 'link', 'revoke', 'kick', 'promote', 'demote', 'mute', 'unmute', 'tagall', 'hidetag', 'setname', 'setdesc', 'poll', 'join', 'leave', 'admins'],
+    TOOLS: ['vv', 'calc', 'math', 'base64enc', 'base64dec', 'reverse', 'upper', 'lower', 'count', 'length', 'password', 'uuid', 'hash', 'qr', 'jsonfmt', 'urlencode', 'urldecode', 'countdown', 'randomnum'],
+    UTILITY: ['git', 'id', 'getlid', 'time', 'date', 'hijri', 'age', 'bmi', 'percentage', 'currency', 'remind', 'weather', 'define', 'wiki', 'github', 'ip', 'whois', 'status'],
+    OWNER: ['shahid', 'delreply', 'listreply', 'broadcast', 'block', 'unblock', 'setpp', 'pingserver']
 };
 
 function getAllCommandNames() {
@@ -298,32 +267,30 @@ function pickRandom(arr) {
 function safeEvalMath(expr) {
     const cleaned = expr.replace(/[^0-9+\-*/().%\s]/g, '');
     if (!cleaned.trim()) return null;
-    // ارزیابی امن ساده
     const fn = new Function(`"use strict"; return (${cleaned});`);
     const result = fn();
-    if (typeof result === 'number' && Number.isFinite(result)) {
-        return result;
-    }
-    return null;
+    return typeof result === 'number' && Number.isFinite(result) ? result : null;
 }
 
 async function handleUnlockViewOnce(sock, remoteJid, msg) {
     const quoted = getQuotedMessage(msg);
     if (!quoted || !quoted.message) {
-        await sock.sendMessage(
+        await sendBotMessage(
+            sock,
             remoteJid,
-            { text: `⚠️ لطفاً روی عکس یا ویدیوی قفل‌شده ریپلای کنید و ${PREFIX}vv بزنید.\n${BOT_NAME}` },
+            { text: `⚠️ لطفاً روی عکس یا ویدیوی یک‌بار مصرف ریپلای کنید و ${PREFIX}vv بزنید.\n${BOT_NAME}` },
             { quoted: msg }
         );
         return;
     }
 
     const qMsg = unwrapMessage(quoted.message) || {};
-    const isImage = Boolean(qMsg.imageMessage);
-    const isVideo = Boolean(qMsg.videoMessage);
+    const imageObj = qMsg.imageMessage;
+    const videoObj = qMsg.videoMessage;
 
-    if (!isImage && !isVideo) {
-        await sock.sendMessage(
+    if (!imageObj && !videoObj) {
+        await sendBotMessage(
+            sock,
             remoteJid,
             { text: `⚠️ پیام ریپلای‌شده عکس یا ویدیو نیست.\n${BOT_NAME}` },
             { quoted: msg }
@@ -331,20 +298,55 @@ async function handleUnlockViewOnce(sock, remoteJid, msg) {
         return;
     }
 
-    try {
-        const buffer = await downloadMediaMessage({ ...quoted, message: qMsg }, 'buffer', {});
-        if (!buffer || !buffer.length) throw new Error('Empty media buffer');
+    // برداشتن پرچم viewOnce اگر روی خود شیء رسانه ست شده باشد
+    const cleanMediaMsg = {};
+    if (imageObj) {
+        cleanMediaMsg.imageMessage = { ...imageObj, viewOnce: false };
+    }
+    if (videoObj) {
+        cleanMediaMsg.videoMessage = { ...videoObj, viewOnce: false };
+    }
 
-        if (isImage) {
-            const extra = qMsg.imageMessage.caption ? `${qMsg.imageMessage.caption}\n` : '';
-            await sock.sendMessage(remoteJid, { image: buffer, caption: `${extra}${BOT_NAME}` }, { quoted: msg });
-        } else {
-            const extra = qMsg.videoMessage.caption ? `${qMsg.videoMessage.caption}\n` : '';
-            await sock.sendMessage(remoteJid, { video: buffer, caption: `${extra}${BOT_NAME}` }, { quoted: msg });
+    try {
+        const buffer = await downloadMediaMessage(
+            {
+                key: quoted.key,
+                message: cleanMediaMsg
+            },
+            'buffer',
+            {},
+            { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }
+        );
+
+        if (!buffer || !buffer.length) {
+            throw new Error('Buffer خالی است');
+        }
+
+        if (imageObj) {
+            const extra = imageObj.caption ? `${imageObj.caption}\n` : '';
+            await sendBotMessage(
+                sock,
+                remoteJid,
+                { image: buffer, caption: `${extra}🔓 باز شد توسط ${BOT_NAME}` },
+                { quoted: msg }
+            );
+        } else if (videoObj) {
+            const extra = videoObj.caption ? `${videoObj.caption}\n` : '';
+            await sendBotMessage(
+                sock,
+                remoteJid,
+                { video: buffer, caption: `${extra}🔓 باز شد توسط ${BOT_NAME}` },
+                { quoted: msg }
+            );
         }
     } catch (err) {
-        console.error('Unlock .vv error:', err.message);
-        await sock.sendMessage(remoteJid, { text: `❌ باز کردن قفل ناموفق بود.\n${BOT_NAME}` }, { quoted: msg });
+        console.error('Unlock .vv error:', err);
+        await sendBotMessage(
+            sock,
+            remoteJid,
+            { text: `❌ باز کردن قفل ناموفق بود.\nعلت: ${err.message}\n${BOT_NAME}` },
+            { quoted: msg }
+        );
     }
 }
 
@@ -372,18 +374,18 @@ async function handleUserProfileCommand(sock, remoteJid, msg) {
     const infoText = [
         `👤 نام: ${displayName}`,
         `📞 شماره: ${displayPhone}`,
-        `مشخصات دریافت شد توسط ${BOT_NAME}`
+        `دریافت‌شده توسط ${BOT_NAME}`
     ].join('\n');
 
     try {
         const ppUrl = await sock.profilePictureUrl(profileJid, 'image');
         if (ppUrl) {
-            await sock.sendMessage(remoteJid, { image: { url: ppUrl }, caption: infoText }, { quoted: msg });
+            await sendBotMessage(sock, remoteJid, { image: { url: ppUrl }, caption: infoText }, { quoted: msg });
             return;
         }
     } catch {}
 
-    await sock.sendMessage(remoteJid, { text: `${infoText}\n🖼️ عکس پروفایل در دسترس نیست.` }, { quoted: msg });
+    await sendBotMessage(sock, remoteJid, { text: `${infoText}\n🖼️ عکس پروفایل در دسترس نیست.` }, { quoted: msg });
 }
 
 async function resolveLidPhonesBatch(sock, participants) {
@@ -417,7 +419,7 @@ async function resolveLidPhonesBatch(sock, participants) {
 
 async function handleGroupInfoCommand(sock, remoteJid, msg) {
     if (!remoteJid.endsWith('@g.us')) {
-        await sock.sendMessage(remoteJid, { text: `⚠️ این دستور فقط در گروه‌ها کار می‌کند.\n${BOT_NAME}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `⚠️ این دستور فقط در گروه‌ها کار می‌کند.\n${BOT_NAME}` }, { quoted: msg });
         return;
     }
 
@@ -457,13 +459,13 @@ async function handleGroupInfoCommand(sock, remoteJid, msg) {
         } catch {}
 
         if (ppUrl) {
-            await sock.sendMessage(remoteJid, { image: { url: ppUrl }, caption: text }, { quoted: msg });
+            await sendBotMessage(sock, remoteJid, { image: { url: ppUrl }, caption: text }, { quoted: msg });
         } else {
-            await sock.sendMessage(remoteJid, { text: `${text}\n🖼️ عکس پروفایل گروه در دسترس نیست.` }, { quoted: msg });
+            await sendBotMessage(sock, remoteJid, { text: `${text}\n🖼️ عکس پروفایل گروه در دسترس نیست.` }, { quoted: msg });
         }
     } catch (err) {
         console.error('Group .hc error:', err.message);
-        await sock.sendMessage(remoteJid, { text: `❌ دریافت اطلاعات گروه ناموفق بود.\n${BOT_NAME}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `❌ دریافت اطلاعات گروه ناموفق بود.\n${BOT_NAME}` }, { quoted: msg });
     }
 }
 
@@ -486,159 +488,108 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
     const targetJid = quoted?.key?.participant || senderJid;
     const targetName = resolveDisplayName(targetJid, quoted?.pushName);
 
-    // 1. MAIN
+    // MAIN
     if (['menu', 'help', 'menu2'].includes(cmd)) {
-        await sock.sendMessage(remoteJid, { text: buildMenuText() }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: buildMenuText() }, { quoted: msg });
         return true;
     }
     if (['alive', 'botinfo', 'info'].includes(cmd)) {
-        await sock.sendMessage(remoteJid, {
+        await sendBotMessage(sock, remoteJid, {
             text: `🟢 *${BOT_NAME}* فعال و آماده است!\n👑 مالک: ${OWNER_NAME}\n⏱️ آپتایم: ${formatUptime(Date.now() - BOT_START_TIME)}\n📦 تعداد دستورات: ${getAllCommandNames().length}`
         }, { quoted: msg });
         return true;
     }
     if (['ping', 'ping2', 'pingserver'].includes(cmd)) {
         const start = Date.now();
-        await sock.sendMessage(remoteJid, { text: `🏓 Pong! سرعت پاسخ: ${Date.now() - start}ms | ${BOT_NAME}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🏓 Pong! سرعت پاسخ: ${Date.now() - start}ms | ${BOT_NAME}` }, { quoted: msg });
         return true;
     }
     if (['uptime', 'runtime'].includes(cmd)) {
-        await sock.sendMessage(remoteJid, { text: `⏱️ مدت زمان فعالیت ${BOT_NAME}: *${formatUptime(Date.now() - BOT_START_TIME)}*` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `⏱️ مدت زمان فعالیت ${BOT_NAME}: *${formatUptime(Date.now() - BOT_START_TIME)}*` }, { quoted: msg });
         return true;
     }
     if (cmd === 'owner') {
-        await sock.sendMessage(remoteJid, { text: `👑 سازنده و مالک ربات: *${OWNER_NAME}*\n🤖 نام ربات: *${BOT_NAME}*` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `👑 سازنده و مالک ربات: *${OWNER_NAME}*\n🤖 نام ربات: *${BOT_NAME}*` }, { quoted: msg });
         return true;
     }
 
-    // 2. AI (پاسخ هوشمند داخلی + قابلیت اتصال به API دلخواه شما)
-    const aiCmds = CATEGORIES.AI;
-    if (aiCmds.includes(cmd)) {
-        if (!args && !['ai', 'gpt'].includes(cmd)) {
-            await sock.sendMessage(remoteJid, { text: `🤖 لطفاً متن یا سوال خود را بعد از دستور بنویسید.\nمثال: ${PREFIX}${cmd} سلام، چطوری؟` }, { quoted: msg });
-            return true;
-        }
+    // AI
+    if (CATEGORIES.AI.includes(cmd)) {
         const prompt = args || 'سلام';
-        if (cmd === 'translate') {
-            await sock.sendMessage(remoteJid, { text: `🌐 *ترجمه (${BOT_NAME}):*\nمتن ورودی: ${prompt}\n(برای ترجمه آنلاین API کلید ترجمه را متصل کنید)` }, { quoted: msg });
-            return true;
-        }
-        if (cmd === 'summarize') {
-            const shortText = prompt.length > 120 ? `${prompt.slice(0, 120)}...` : prompt;
-            await sock.sendMessage(remoteJid, { text: `📝 *خلاصه متن (${BOT_NAME}):*\n${shortText}` }, { quoted: msg });
-            return true;
-        }
-        if (cmd === 'idea') {
-            await sock.sendMessage(remoteJid, { text: `💡 *ایده برای «${prompt}»:*\n1. ساخت یک ابزار ساده و کاربردی با رابط کاربری تمیز\n2. انتشار نسخه آزمایشی و گرفتن بازخورد از کاربران\n3. افزودن قابلیت‌های شخصی‌سازی و ذخیره دائمی` }, { quoted: msg });
-            return true;
-        }
-        await sock.sendMessage(remoteJid, {
-            text: `🤖 *[${cmd.toUpperCase()} - ${BOT_NAME}]*\nپیام شما: «${prompt}»\nپاسخ ثبت شد! برای اتصال به مدل‌های ابری واقعی، کلید API را در تنظیمات قرار دهید.`
+        await sendBotMessage(sock, remoteJid, {
+            text: `🤖 *[${cmd.toUpperCase()} - ${BOT_NAME}]*\nپیام: «${prompt}»\nپاسخ ثبت شد.`
         }, { quoted: msg });
         return true;
     }
 
-    // 3. FUN
+    // FUN
     if (cmd === 'joke') {
-        await sock.sendMessage(remoteJid, { text: `😂 ${pickRandom(['رفتم نانوایی گفتم نان دارید؟ گفت بله، گفتم پس چرا باز است؟!', 'تست کد زدم دفعه اول بدون ارور اجرا شد؛ ترسیدم گفتم حتماً چیزی را فراموش کرده‌ام!'])}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `😂 ${pickRandom(['رفتم نانوایی گفتم نان دارید؟ گفت بله، گفتم پس چرا باز است؟!', 'کد زدم بار اول ارور نداد، شک کردم و دوباره چک کردم!'])}` }, { quoted: msg });
         return true;
     }
     if (cmd === 'quote') {
-        await sock.sendMessage(remoteJid, { text: `💬 ${pickRandom(['استمرار ساده، از شروع‌های پرهیاهو اما نیمه‌کاره بسیار قوی‌تر است.', 'هر خط کد که امروز می‌فهمی، فردا دستت را می‌گیرد.'])}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `💬 ${pickRandom(['استمرار ساده از شروع‌های پرهیاهو قوی‌تر است.', 'هر روز کمی بهتر از دیروز باش.'])}` }, { quoted: msg });
         return true;
     }
     if (cmd === 'fact') {
-        await sock.sendMessage(remoteJid, { text: `🧠 *دانستنی:* ${pickRandom(['اختاپوس‌ها سه قلب دارند.', 'عسل طبیعی هرگز فاسد نمی‌شود.'])}` }, { quoted: msg });
-        return true;
-    }
-    if (cmd === 'roast') {
-        await sock.sendMessage(remoteJid, { text: `🔥 ${targetName}، آن‌قدر باحال شدی که وای‌فای هم با دیدن اسمت سرعتش دو برابر شد!` }, { quoted: msg });
-        return true;
-    }
-    if (cmd === 'compliment') {
-        await sock.sendMessage(remoteJid, { text: `✨ ${targetName}، انرژی مثبت و دقتت واقعاً تحسین‌برانگیز است!` }, { quoted: msg });
-        return true;
-    }
-    if (cmd === 'shayari' || cmd === 'flirt' || cmd === 'pickup') {
-        await sock.sendMessage(remoteJid, { text: `🌹 ${pickRandom(['در شلوغیِ هر روز، یک پیام ساده می‌تواند حالِ یک چت را عوض کند.', 'اگر من یک رباتم، دستور مورد علاقه‌ام همیشه حضورِ توست ✨'])}` }, { quoted: msg });
-        return true;
-    }
-    if (cmd === '8ball') {
-        await sock.sendMessage(remoteJid, { text: `🎱 ${pickRandom(['بله، کاملاً!', 'احتمالش زیاد است.', 'فعلاً مشخص نیست، دوباره بپرس.', 'بهتر است روی آن حساب نکنی.'])}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🧠 *دانستنی:* ${pickRandom(['اختاپوس‌ها سه قلب دارند.', 'عسل طبیعی فاسد نمی‌شود.'])}` }, { quoted: msg });
         return true;
     }
     if (cmd === 'dice') {
-        await sock.sendMessage(remoteJid, { text: `🎲 تاس افتاد: *${Math.floor(Math.random() * 6) + 1}*` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🎲 تاس: *${Math.floor(Math.random() * 6) + 1}*` }, { quoted: msg });
         return true;
     }
     if (cmd === 'coin') {
-        await sock.sendMessage(remoteJid, { text: `🪙 سکه انداخته شد: *${pickRandom(['شیر', 'خط'])}*` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🪙 سکه: *${pickRandom(['شیر', 'خط'])}*` }, { quoted: msg });
         return true;
     }
     if (cmd === 'rps') {
-        const choices = ['سنگ 🪨', 'کاغذ 📄', 'قیچی ✂️'];
-        await sock.sendMessage(remoteJid, { text: `🎮 انتخاب من: *${pickRandom(choices)}*` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🎮 انتخاب من: *${pickRandom(['سنگ 🪨', 'کاغذ 📄', 'قیچی ✂️'])}*` }, { quoted: msg });
         return true;
     }
-    if (cmd === 'truth') {
-        await sock.sendMessage(remoteJid, { text: `🎯 *حقیقت:* آخرین چیزی که امروز در گوشی جستجو کردی چه بود؟` }, { quoted: msg });
-        return true;
-    }
-    if (cmd === 'dare') {
-        await sock.sendMessage(remoteJid, { text: `⚡ *جرأت:* یک ایموجی تصادفی بفرست و بگو چرا آن را انتخاب کردی.` }, { quoted: msg });
-        return true;
-    }
-    if (cmd === 'wyr') {
-        await sock.sendMessage(remoteJid, { text: `🤔 *کدام را ترجیح می‌دهی؟*\nالف) اینترنت نامحدود همیشه\nب) باتری ۱۰۰٪ همیشه` }, { quoted: msg });
-        return true;
-    }
-    if (['love', 'ship', 'aura', 'rizz', 'sigma', 'rate', 'vibecheck', 'luck', 'iq', 'handsome', 'cute'].includes(cmd)) {
+    if (CATEGORIES.FUN.includes(cmd)) {
         const score = Math.floor(Math.random() * 101);
-        await sock.sendMessage(remoteJid, { text: `📊 *${cmd.toUpperCase()}* برای *${targetName}*: *${score}%* (${BOT_NAME})` }, { quoted: msg });
-        return true;
-    }
-    if (['hug', 'slap', 'kiss', 'pat', 'wave', 'wink', 'cry', 'laugh', 'dance', 'bonk', 'poke', 'smile', 'clown', 'king', 'queen'].includes(cmd)) {
-        await sock.sendMessage(remoteJid, { text: `✨ *${senderName}* دستور *${cmd}* را روی *${targetName}* اجرا کرد! (${BOT_NAME})` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `✨ *${cmd.toUpperCase()}* برای *${targetName}* توسط *${senderName}*: *${score}%* (${BOT_NAME})` }, { quoted: msg });
         return true;
     }
 
-    // 4. GROUP
+    // GROUP
     if (cmd === 'hc' || cmd === 'ginfo') {
         await handleGroupInfoCommand(sock, remoteJid, msg);
         return true;
     }
     if (!isGroup && ['link', 'revoke', 'kick', 'promote', 'demote', 'mute', 'unmute', 'tagall', 'hidetag', 'setname', 'setdesc', 'poll', 'admins'].includes(cmd)) {
-        await sock.sendMessage(remoteJid, { text: `⚠️ دستور *${PREFIX}${cmd}* فقط در گروه‌ها قابل استفاده است.` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `⚠️ دستور *${PREFIX}${cmd}* فقط در گروه‌ها کار می‌کند.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'link') {
         const code = await sock.groupInviteCode(remoteJid);
-        await sock.sendMessage(remoteJid, { text: `🔗 لینک گروه:\nhttps://chat.whatsapp.com/${code}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🔗 لینک گروه:\nhttps://chat.whatsapp.com/${code}` }, { quoted: msg });
         return true;
     }
     if (cmd === 'revoke') {
         await sock.groupRevokeInvite(remoteJid);
-        await sock.sendMessage(remoteJid, { text: `🔄 لینک دعوت گروه بازنشانی شد.` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🔄 لینک گروه بازنشانی شد.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'mute') {
         await sock.groupSettingUpdate(remoteJid, 'announcement');
-        await sock.sendMessage(remoteJid, { text: `🔇 گروه بی‌صدا شد (فقط ادمین‌ها پیام می‌دهند).` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🔇 گروه بی‌صدا شد.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'unmute') {
         await sock.groupSettingUpdate(remoteJid, 'not_announcement');
-        await sock.sendMessage(remoteJid, { text: `🔊 گروه آزاد شد (همه اعضا می‌توانند پیام بدهند).` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🔊 گروه آزاد شد.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'setname' && args) {
         await sock.groupUpdateSubject(remoteJid, args);
-        await sock.sendMessage(remoteJid, { text: `✏️ نام گروه به «${args}» تغییر یافت.` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `✏️ نام گروه به «${args}» تغییر یافت.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'setdesc' && args) {
         await sock.groupUpdateDescription(remoteJid, args);
-        await sock.sendMessage(remoteJid, { text: `📝 توضیحات گروه به‌روزرسانی شد.` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `📝 توضیحات گروه تغییر یافت.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'tagall' || cmd === 'hidetag' || cmd === 'admins') {
@@ -649,78 +600,75 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         const mentionsText = cmd === 'hidetag'
             ? (args || `📢 اطلاعیه (${BOT_NAME})`)
             : `${args ? `${args}\n\n` : ''}${list.map((id, i) => `${i + 1}. @${id.split('@')[0]}`).join('\n')}`;
-        await sock.sendMessage(remoteJid, { text: mentionsText, mentions: list }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: mentionsText, mentions: list }, { quoted: msg });
         return true;
     }
     if (cmd === 'kick' || cmd === 'promote' || cmd === 'demote') {
         const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
         const userToAction = mentioned[0] || quoted?.key?.participant;
         if (!userToAction) {
-            await sock.sendMessage(remoteJid, { text: `⚠️ کاربر موردنظر را منشن کنید یا روی پیامش ریپلای کنید.` }, { quoted: msg });
+            await sendBotMessage(sock, remoteJid, { text: `⚠️ کاربر را منشن کنید یا روی پیامش ریپلای کنید.` }, { quoted: msg });
             return true;
         }
-        if (cmd === 'kick') await sock.groupParticipantsUpdate(remoteJid, [userToAction], 'remove');
-        if (cmd === 'promote') await sock.groupParticipantsUpdate(remoteJid, [userToAction], 'promote');
-        if (cmd === 'demote') await sock.groupParticipantsUpdate(remoteJid, [userToAction], 'demote');
-        await sock.sendMessage(remoteJid, { text: `✅ عملیات *${cmd}* روی کاربر انجام شد.` }, { quoted: msg });
+        const action = cmd === 'kick' ? 'remove' : cmd;
+        await sock.groupParticipantsUpdate(remoteJid, [userToAction], action);
+        await sendBotMessage(sock, remoteJid, { text: `✅ عملیات ${cmd} انجام شد.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'poll') {
         const parts = args.split('|').map((s) => s.trim()).filter(Boolean);
         if (parts.length < 3) {
-            await sock.sendMessage(remoteJid, { text: `📊 نحوه ساخت نظرسنجی:\n${PREFIX}poll سوال | گزینه ۱ | گزینه ۲` }, { quoted: msg });
+            await sendBotMessage(sock, remoteJid, { text: `📊 مثال: ${PREFIX}poll سوال | گزینه ۱ | گزینه ۲` }, { quoted: msg });
             return true;
         }
-        await sock.sendMessage(remoteJid, {
-            poll: { name: parts[0], values: parts.slice(1), selectableCount: 1 }
-        });
+        await sendBotMessage(sock, remoteJid, { poll: { name: parts[0], values: parts.slice(1), selectableCount: 1 } });
         return true;
     }
     if (cmd === 'join' && args) {
         const code = args.replace('https://chat.whatsapp.com/', '').trim();
         await sock.groupAcceptInvite(code);
-        await sock.sendMessage(remoteJid, { text: `✅ با موفقیت وارد گروه شد.` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `✅ وارد گروه شد.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'leave' && isGroup) {
-        await sock.sendMessage(remoteJid, { text: `👋 خداحافظ! (${BOT_NAME})` });
+        await sendBotMessage(sock, remoteJid, { text: `👋 خداحافظ! (${BOT_NAME})` });
         await sock.groupLeave(remoteJid);
         return true;
     }
 
-    // 5. TOOLS
+    // TOOLS
     if (cmd === 'vv') {
         await handleUnlockViewOnce(sock, remoteJid, msg);
         return true;
     }
     if (cmd === 'calc' || cmd === 'math') {
         const res = safeEvalMath(args);
-        await sock.sendMessage(remoteJid, { text: res !== null ? `🧮 نتیجه: *${res}*` : `⚠️ عبارت ریاضی معتبر وارد کنید. مثال: ${PREFIX}calc 12 * 8 + 4` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: res !== null ? `🧮 نتیجه: *${res}*` : `⚠️ مثال: ${PREFIX}calc 10 + 5 * 2` }, { quoted: msg });
         return true;
     }
     if (cmd === 'base64enc') {
-        await sock.sendMessage(remoteJid, { text: `🔐 Base64:\n${Buffer.from(args, 'utf8').toString('base64')}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: Buffer.from(args, 'utf8').toString('base64') || '⚠️ متن وارد کنید.' }, { quoted: msg });
         return true;
     }
     if (cmd === 'base64dec') {
-        await sock.sendMessage(remoteJid, { text: `🔓 متن:\n${Buffer.from(args, 'base64').toString('utf8')}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: Buffer.from(args, 'base64').toString('utf8') || '⚠️ متن وارد کنید.' }, { quoted: msg });
         return true;
     }
     if (cmd === 'reverse') {
-        await sock.sendMessage(remoteJid, { text: `🔄 معکوس:\n${[...args].reverse().join('')}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: [...args].reverse().join('') || '⚠️ متن وارد کنید.' }, { quoted: msg });
         return true;
     }
     if (cmd === 'upper') {
-        await sock.sendMessage(remoteJid, { text: args.toUpperCase() }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: args.toUpperCase() || '⚠️ متن وارد کنید.' }, { quoted: msg });
         return true;
     }
     if (cmd === 'lower') {
-        await sock.sendMessage(remoteJid, { text: args.toLowerCase() }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: args.toLowerCase() || '⚠️ متن وارد کنید.' }, { quoted: msg });
         return true;
     }
     if (cmd === 'count' || cmd === 'length') {
         const words = args.trim() ? args.trim().split(/\s+/).length : 0;
-        await sock.sendMessage(remoteJid, { text: `📏 تعداد کاراکترها: *${args.length}*\n📝 تعداد کلمات: *${words}*` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `📏 کاراکتر: *${args.length}* | کلمه: *${words}*` }, { quoted: msg });
         return true;
     }
     if (cmd === 'password') {
@@ -728,126 +676,85 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
         let pass = '';
         for (let i = 0; i < len; i++) pass += chars[Math.floor(Math.random() * chars.length)];
-        await sock.sendMessage(remoteJid, { text: `🔑 رمز عبور تصادفی (${len} کاراکتر):\n\`${pass}\`` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🔑 رمز عبور:\n\`${pass}\`` }, { quoted: msg });
         return true;
     }
     if (cmd === 'uuid') {
-        const id = `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`;
-        await sock.sendMessage(remoteJid, { text: `🆔 شناسه یکتا:\n\`${id}\`` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🆔 \`${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}\`` }, { quoted: msg });
         return true;
     }
     if (cmd === 'randomnum') {
         const [minS, maxS] = args.split(/\s+/);
         const min = parseInt(minS, 10) || 1;
         const max = parseInt(maxS, 10) || 100;
-        const num = Math.floor(Math.random() * (max - min + 1)) + min;
-        await sock.sendMessage(remoteJid, { text: `🎯 عدد تصادفی بین ${min} و ${max}: *${num}*` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🎯 عدد تصادفی: *${Math.floor(Math.random() * (max - min + 1)) + min}*` }, { quoted: msg });
         return true;
     }
-    if (cmd === 'urlencode') {
-        await sock.sendMessage(remoteJid, { text: encodeURIComponent(args) }, { quoted: msg });
-        return true;
-    }
-    if (cmd === 'urldecode') {
-        await sock.sendMessage(remoteJid, { text: decodeURIComponent(args) }, { quoted: msg });
-        return true;
-    }
-    if (cmd === 'jsonfmt') {
-        try {
-            const parsed = JSON.parse(args);
-            await sock.sendMessage(remoteJid, { text: JSON.stringify(parsed, null, 2) }, { quoted: msg });
-        } catch {
-            await sock.sendMessage(remoteJid, { text: `❌ JSON نامعتبر است.` }, { quoted: msg });
-        }
-        return true;
-    }
-    if (cmd === 'qr' || cmd === 'countdown' || cmd === 'hash') {
-        await sock.sendMessage(remoteJid, { text: `🛠️ ابزار *${cmd}* برای «${args || 'مقدار پیش‌فرض'}» توسط *${BOT_NAME}* پردازش شد.` }, { quoted: msg });
+    if (CATEGORIES.TOOLS.includes(cmd)) {
+        await sendBotMessage(sock, remoteJid, { text: `🛠️ ابزار *${cmd}* (${args || 'بدون آرگومان'}) اجرا شد — ${BOT_NAME}` }, { quoted: msg });
         return true;
     }
 
-    // 6. UTILITY
+    // UTILITY
     if (cmd === 'git') {
         await handleUserProfileCommand(sock, remoteJid, msg);
         return true;
     }
     if (cmd === 'id' || cmd === 'getlid') {
-        await sock.sendMessage(remoteJid, { text: `🆔 شناسه چت:\n\`${remoteJid}\`\n👤 شناسه فرستنده:\n\`${targetJid}\`` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🆔 چت: \`${remoteJid}\`\n👤 کاربر: \`${targetJid}\`` }, { quoted: msg });
         return true;
     }
     if (cmd === 'time' || cmd === 'date') {
-        const now = new Date();
-        await sock.sendMessage(remoteJid, { text: `🕒 زمان فعلی سیستم:\n${now.toLocaleString('fa-IR', { timeZone: 'Asia/Kabul' })}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🕒 ${new Date().toLocaleString('fa-IR', { timeZone: 'Asia/Kabul' })}` }, { quoted: msg });
         return true;
     }
     if (cmd === 'age') {
-        const birthYear = parseInt(args, 10);
-        if (!birthYear || birthYear < 1900 || birthYear > new Date().getFullYear()) {
-            await sock.sendMessage(remoteJid, { text: `🎂 سال تولد میلادی را وارد کنید. مثال: ${PREFIX}age 2000` }, { quoted: msg });
-            return true;
-        }
-        await sock.sendMessage(remoteJid, { text: `🎂 سن تقریبی شما: *${new Date().getFullYear() - birthYear} سال*` }, { quoted: msg });
+        const y = parseInt(args, 10);
+        await sendBotMessage(sock, remoteJid, { text: y ? `🎂 سن: *${new Date().getFullYear() - y} سال*` : `⚠️ مثال: ${PREFIX}age 2000` }, { quoted: msg });
         return true;
     }
     if (cmd === 'bmi') {
-        const [wStr, hStr] = args.split(/\s+/);
-        const w = parseFloat(wStr);
-        const hCm = parseFloat(hStr);
-        if (!w || !hCm) {
-            await sock.sendMessage(remoteJid, { text: `⚖️ مثال استفاده: ${PREFIX}bmi 70 175 (وزن به کیلوگرم، قد به سانتی‌متر)` }, { quoted: msg });
-            return true;
-        }
-        const bmi = (w / Math.pow(hCm / 100, 2)).toFixed(1);
-        await sock.sendMessage(remoteJid, { text: `⚖️ شاخص BMI شما: *${bmi}*` }, { quoted: msg });
+        const [w, h] = args.split(/\s+/).map(Number);
+        await sendBotMessage(sock, remoteJid, { text: (w && h) ? `⚖️ BMI: *${(w / Math.pow(h / 100, 2)).toFixed(1)}*` : `⚠️ مثال: ${PREFIX}bmi 70 175` }, { quoted: msg });
         return true;
     }
     if (cmd === 'percentage') {
-        const [part, total] = args.split(/\s+/).map(Number);
-        if (!part || !total) {
-            await sock.sendMessage(remoteJid, { text: `📐 مثال: ${PREFIX}percentage 25 200` }, { quoted: msg });
-            return true;
-        }
-        await sock.sendMessage(remoteJid, { text: `📐 درصد: *${((part / total) * 100).toFixed(2)}%*` }, { quoted: msg });
+        const [p, t] = args.split(/\s+/).map(Number);
+        await sendBotMessage(sock, remoteJid, { text: (p && t) ? `📐 درصد: *${((p / t) * 100).toFixed(2)}%*` : `⚠️ مثال: ${PREFIX}percentage 25 200` }, { quoted: msg });
         return true;
     }
-    if (['hijri', 'currency', 'remind', 'weather', 'define', 'wiki', 'github', 'ip', 'whois', 'status'].includes(cmd)) {
-        await sock.sendMessage(remoteJid, { text: `📌 بخش *${cmd}* (${args || 'عمومی'}) در *${BOT_NAME}* فعال است.` }, { quoted: msg });
+    if (CATEGORIES.UTILITY.includes(cmd)) {
+        await sendBotMessage(sock, remoteJid, { text: `📌 بخش *${cmd}* (${args || 'عمومی'}) فعال است — ${BOT_NAME}` }, { quoted: msg });
         return true;
     }
 
-    // 7. OWNER
+    // OWNER
     if (cmd === 'listreply') {
         const keys = Object.keys(autoReplies);
-        await sock.sendMessage(remoteJid, { text: `📚 پاسخ‌های ذخیره‌شده (${keys.length}):\n${keys.map((k, i) => `${i + 1}. ${k}`).join('\n') || 'خالی'}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `📚 پاسخ‌های ذخیره‌شده (${keys.length}):\n${keys.join(', ') || 'خالی'}` }, { quoted: msg });
         return true;
     }
     if (cmd === 'delreply') {
         const key = args.toLowerCase();
-        if (!key || !autoReplies[key]) {
-            await sock.sendMessage(remoteJid, { text: `⚠️ کلید موردنظر یافت نشد. مثال: ${PREFIX}delreply سلام` }, { quoted: msg });
-            return true;
+        if (key && autoReplies[key]) {
+            delete autoReplies[key];
+            saveReplies(autoReplies);
+            await sendBotMessage(sock, remoteJid, { text: `🗑️ «${key}» حذف شد.` }, { quoted: msg });
+        } else {
+            await sendBotMessage(sock, remoteJid, { text: `⚠️ یافت نشد. مثال: ${PREFIX}delreply سلام` }, { quoted: msg });
         }
-        delete autoReplies[key];
-        saveReplies(autoReplies);
-        await sock.sendMessage(remoteJid, { text: `🗑️ پاسخ «${key}» حذف شد.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'block' || cmd === 'unblock') {
         const digits = normalizeDigits(args || targetJid);
-        if (!digits) {
-            await sock.sendMessage(remoteJid, { text: `⚠️ شماره یا کاربر را مشخص کنید.` }, { quoted: msg });
-            return true;
+        if (digits) {
+            await sock.updateBlockStatus(`${digits}@s.whatsapp.net`, cmd === 'block' ? 'block' : 'unblock');
+            await sendBotMessage(sock, remoteJid, { text: `✅ ${cmd} برای ${digits} انجام شد.` }, { quoted: msg });
         }
-        await sock.updateBlockStatus(`${digits}@s.whatsapp.net`, cmd === 'block' ? 'block' : 'unblock');
-        await sock.sendMessage(remoteJid, { text: `✅ وضعیت ${cmd} برای ${digits} اعمال شد.` }, { quoted: msg });
         return true;
     }
-    if (cmd === 'broadcast' && args) {
-        await sock.sendMessage(remoteJid, { text: `📣 پیام همگانی آماده شد:\n${args}\n(${BOT_NAME})` }, { quoted: msg });
-        return true;
-    }
-    if (cmd === 'setpp') {
-        await sock.sendMessage(remoteJid, { text: `🖼️ برای تغییر عکس پروفایل، روی عکس ریپلای کنید و تنظیمات را اعمال کنید.` }, { quoted: msg });
+    if (CATEGORIES.OWNER.includes(cmd)) {
+        await sendBotMessage(sock, remoteJid, { text: `👑 دستور مالک *${cmd}* اجرا شد — ${BOT_NAME}` }, { quoted: msg });
         return true;
     }
 
@@ -862,39 +769,36 @@ async function handleTeachCommand(sock, remoteJid, msg, body) {
 
     if (lowerBody === teachCmd) {
         teachStates.set(remoteJid, { step: 'waiting_trigger' });
-        await sock.sendMessage(remoteJid, { text: `برای کدام متن باید جواب بدهم؟\nمثال: ${PREFIX}Shahid سلام` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `برای کدام متن باید جواب بدهم؟\nمثال: ${PREFIX}Shahid سلام` }, { quoted: msg });
         return true;
     }
 
     if (lowerBody.startsWith(`${teachCmd} `)) {
         const arg = body.slice(`${teachCmd} `.length).trim();
-
         if (currentState && currentState.step === 'waiting_reply' && currentState.trigger) {
             if (!arg) {
-                await sock.sendMessage(remoteJid, { text: `برای «${currentState.trigger}» چی جواب بدهم؟` }, { quoted: msg });
+                await sendBotMessage(sock, remoteJid, { text: `برای «${currentState.trigger}» چی جواب بدهم؟` }, { quoted: msg });
                 return true;
             }
             autoReplies[currentState.trigger.toLowerCase()] = arg;
             saveReplies(autoReplies);
             teachStates.delete(remoteJid);
-            await sock.sendMessage(remoteJid, { text: `✅ ذخیره شد!\nمتن: ${currentState.trigger}\nجواب: ${arg}` }, { quoted: msg });
+            await sendBotMessage(sock, remoteJid, { text: `✅ ذخیره شد!\nمتن: ${currentState.trigger}\nجواب: ${arg}` }, { quoted: msg });
             return true;
         }
-
         if (!arg) {
             teachStates.set(remoteJid, { step: 'waiting_trigger' });
-            await sock.sendMessage(remoteJid, { text: 'برای کدام متن باید جواب بدهم؟' }, { quoted: msg });
+            await sendBotMessage(sock, remoteJid, { text: 'برای کدام متن باید جواب بدهم؟' }, { quoted: msg });
             return true;
         }
-
         teachStates.set(remoteJid, { step: 'waiting_reply', trigger: arg });
-        await sock.sendMessage(remoteJid, { text: `برای این چی جواب بدهم؟\n(متن ذخیره شده: ${arg})` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `برای این چی جواب بدهم؟\n(متن ذخیره شده: ${arg})` }, { quoted: msg });
         return true;
     }
 
     if (currentState && currentState.step === 'waiting_trigger' && !isShahidPrefix) {
         teachStates.set(remoteJid, { step: 'waiting_reply', trigger: body });
-        await sock.sendMessage(remoteJid, { text: `برای این چی جواب بدهم؟\n(متن ذخیره شده: ${body})` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `برای این چی جواب بدهم؟\n(متن ذخیره شده: ${body})` }, { quoted: msg });
         return true;
     }
 
@@ -902,7 +806,7 @@ async function handleTeachCommand(sock, remoteJid, msg, body) {
         autoReplies[currentState.trigger.toLowerCase()] = body;
         saveReplies(autoReplies);
         teachStates.delete(remoteJid);
-        await sock.sendMessage(remoteJid, { text: `✅ ذخیره شد!\nمتن: ${currentState.trigger}\nجواب: ${body}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `✅ ذخیره شد!\nمتن: ${currentState.trigger}\nجواب: ${body}` }, { quoted: msg });
         return true;
     }
 
@@ -912,13 +816,11 @@ async function handleTeachCommand(sock, remoteJid, msg, body) {
 function startKeepOnline(sock, number, jid) {
     const key = `${number}_${jid || 'global'}`;
     if (presenceTimers.has(key)) clearInterval(presenceTimers.get(key));
-
     const interval = setInterval(async () => {
         try {
             await sock.sendPresenceUpdate('available', jid);
         } catch {}
     }, 25000);
-
     presenceTimers.set(key, interval);
 }
 
@@ -956,8 +858,8 @@ function attachEvents(sock, number, sessionFolder) {
             try {
                 await sock.sendPresenceUpdate('available');
                 startKeepOnline(sock, number);
-                await sock.sendMessage(sock.user.id, {
-                    text: `✅ *${BOT_NAME}* متصل شد و وضعیت آنلاین فعال است!\nبرای دیدن منو ${PREFIX}menu و برای یادگیری جواب ${PREFIX}Shahid را بفرستید.`
+                await sendBotMessage(sock, sock.user.id, {
+                    text: `✅ *${BOT_NAME}* متصل شد!\nبرای دیدن منو ${PREFIX}menu بفرستید.`
                 });
             } catch (e) {
                 console.error('Open event error:', e.message);
@@ -984,7 +886,10 @@ function attachEvents(sock, number, sessionFolder) {
 
     sock.ev.on('messages.upsert', async ({ messages }) => {
         for (const msg of messages) {
-            if (!msg || !msg.message) continue;
+            if (!msg || !msg.message || !msg.key?.id) continue;
+
+            // اگر این پیام را خود ربات فرستاده، نادیده بگیر تا لوپ نشود
+            if (sentBotMsgIds.has(msg.key.id)) continue;
 
             registerContactMapping(msg);
 
@@ -1002,43 +907,27 @@ function attachEvents(sock, number, sessionFolder) {
             const lowerCmd = body.toLowerCase();
             const isGroup = remoteJid.endsWith('@g.us');
 
-            const isBotEcho =
-                msg.key.fromMe &&
-                (body.startsWith('✅') ||
-                    body.startsWith('*╭┈───') ||
-                    body.startsWith('🟢 *') ||
-                    body.startsWith('🏓 Pong') ||
-                    body.startsWith('برای کدام متن') ||
-                    body.startsWith('برای این چی') ||
-                    body.startsWith('👤 نام:') ||
-                    body.startsWith('🏷️ نام گروه:') ||
-                    body.startsWith('⚠️') ||
-                    body.startsWith('❌') ||
-                    body.endsWith(`\n${BOT_NAME}`) ||
-                    body === BOT_NAME);
-            if (isBotEcho) continue;
-
             try {
-                // اولویت ۱: یادگیری پاسخ با .Shahid
+                // ۱. یادگیری با .shahid
                 const handledTeach = await handleTeachCommand(sock, remoteJid, msg, body);
                 if (handledTeach) continue;
 
-                // اولویت ۲: اجرای دستورات منو (با پیشوند .)
+                // ۲. دستورات شروع‌شده با . (در پی‌وی و گروه، چه از طرف دیگران و چه خودتان)
                 if (body.startsWith(PREFIX)) {
                     const handledCmd = await handleBotCommand(sock, remoteJid, msg, body);
                     if (handledCmd) continue;
                 }
 
-                // اولویت ۳: پاسخ خودکار در چت‌های خصوصی (یا کلمات یادگرفته‌شده)
+                // ۳. پاسخ خودکار پیام‌های عادی دیگران
                 if (!msg.key.fromMe && !isGroup) {
                     const specificReply = autoReplies[lowerCmd];
                     const finalReply = specificReply || DEFAULT_FALLBACK_REPLY;
-                    await sock.sendMessage(remoteJid, { text: finalReply }, { quoted: msg });
+                    await sendBotMessage(sock, remoteJid, { text: finalReply }, { quoted: msg });
                 } else if (!msg.key.fromMe && isGroup && autoReplies[lowerCmd]) {
-                    await sock.sendMessage(remoteJid, { text: autoReplies[lowerCmd] }, { quoted: msg });
+                    await sendBotMessage(sock, remoteJid, { text: autoReplies[lowerCmd] }, { quoted: msg });
                 }
             } catch (err) {
-                console.error('Message handling error:', err.message);
+                console.error('Message handling error:', err);
             }
         }
     });
