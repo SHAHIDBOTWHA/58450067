@@ -35,9 +35,6 @@ const repliesFile = path.join(__dirname, 'replies.json');
 
 fs.mkdirSync(sessionsRoot, { recursive: true });
 
-const DEFAULT_FALLBACK_REPLY =
-    `سلام! پیام شما دریافت شد.\nاین ربات توسط ${BOT_NAME} مدیریت می‌شود.\nبرای دیدن منو ${PREFIX}menu بفرستید.`;
-
 const activeSockets = new Map();
 const presenceTimers = new Map();
 const contactNames = new Map();
@@ -249,7 +246,6 @@ function extractTextFromMessage(rawMessage) {
     ).trim();
 }
 
-// دقیقاً دستورهای درخواستی کاربر با توضیح یک‌کلمه‌ای روبه‌روی هر دستور
 const COMMAND_DESCRIPTIONS = {
     ping: 'پینگ',
     ping2: 'تست',
@@ -389,10 +385,6 @@ function buildMenuText(style = 1) {
     return lines.join('\n');
 }
 
-function pickRandom(arr) {
-    return arr[Math.floor(Math.random() * arr.length)];
-}
-
 function stylizeText(text, fancy = false) {
     const mapNormal = {
         a: '𝖺', b: '𝖻', c: '𝖼', d: '𝖽', e: '𝖾', f: '𝖿', g: '𝗀', h: '𝗁', i: '𝗂', j: '𝗃',
@@ -416,45 +408,74 @@ function stylizeText(text, fancy = false) {
 
 async function handleUnlockViewOnce(sock, remoteJid, msg) {
     const quoted = getQuotedMessage(msg);
-    if (!quoted || !quoted.message) {
+    if (!quoted || (!quoted.message && !quoted.rawMessage)) {
         await sendBotMessage(
             sock,
             remoteJid,
-            { text: `⚠️ روی عکس یا ویدیوی یک‌بار مصرف ریپلای کنید و ${PREFIX}${msg.text ? 'vv' : 'vv'} بزنید.` },
+            { text: `⚠️ روی عکس یا ویدیوی یک‌بار مصرف / تایمردار ریپلای کنید و ${PREFIX}vv بزنید.` },
             { quoted: msg }
         );
         return;
     }
 
-    const qMsg = unwrapMessage(quoted.message) || {};
-    const imageObj = qMsg.imageMessage;
-    const videoObj = qMsg.videoMessage;
+    const candidates = [
+        unwrapMessage(quoted.rawMessage),
+        unwrapMessage(quoted.message),
+        quoted.rawMessage?.viewOnceMessageV2?.message,
+        quoted.rawMessage?.viewOnceMessageV2Extension?.message,
+        quoted.rawMessage?.viewOnceMessage?.message
+    ].filter(Boolean);
+
+    let imageObj = null;
+    let videoObj = null;
+
+    for (const candidate of candidates) {
+        if (!imageObj && candidate.imageMessage) imageObj = candidate.imageMessage;
+        if (!videoObj && candidate.videoMessage) videoObj = candidate.videoMessage;
+    }
 
     if (!imageObj && !videoObj) {
         await sendBotMessage(sock, remoteJid, { text: `⚠️ پیام ریپلای‌شده عکس یا ویدیو نیست.` }, { quoted: msg });
         return;
     }
 
-    const cleanMediaMsg = {};
-    if (imageObj) cleanMediaMsg.imageMessage = { ...imageObj, viewOnce: false };
-    if (videoObj) cleanMediaMsg.videoMessage = { ...videoObj, viewOnce: false };
+    const mediaType = imageObj ? 'image' : 'video';
+    const mediaObj = imageObj || videoObj;
+
+    const cleanMediaMsg = mediaType === 'image'
+        ? { imageMessage: { ...mediaObj, viewOnce: false } }
+        : { videoMessage: { ...mediaObj, viewOnce: false } };
 
     try {
-        const buffer = await downloadMediaMessage(
-            { key: quoted.key, message: cleanMediaMsg },
-            'buffer',
-            {},
-            { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }
-        );
-        if (!buffer || !buffer.length) throw new Error('Buffer خالی است');
+        let buffer = null;
+        try {
+            buffer = await downloadMediaMessage(
+                { key: quoted.key, message: cleanMediaMsg },
+                'buffer',
+                {},
+                { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }
+            );
+        } catch {
+            buffer = await downloadMediaMessage(
+                { key: quoted.key, message: quoted.rawMessage || quoted.message },
+                'buffer',
+                {},
+                { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }
+            );
+        }
 
-        if (imageObj) {
-            await sendBotMessage(sock, remoteJid, { image: buffer, caption: imageObj.caption || `🔓 ${BOT_NAME}` }, { quoted: msg });
+        if (!buffer || !buffer.length) {
+            throw new Error('دانلود فایل رسانه‌ای ناموفق بود.');
+        }
+
+        const caption = mediaObj.caption ? `${mediaObj.caption}\n\n🔓 ${BOT_NAME}` : `🔓 ${BOT_NAME}`;
+        if (mediaType === 'image') {
+            await sendBotMessage(sock, remoteJid, { image: buffer, caption }, { quoted: msg });
         } else {
-            await sendBotMessage(sock, remoteJid, { video: buffer, caption: videoObj.caption || `🔓 ${BOT_NAME}` }, { quoted: msg });
+            await sendBotMessage(sock, remoteJid, { video: buffer, caption }, { quoted: msg });
         }
     } catch (err) {
-        await sendBotMessage(sock, remoteJid, { text: `❌ خطا: ${err.message}` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `❌ خطا در استخراج فایل: ${err.message}` }, { quoted: msg });
     }
 }
 
@@ -477,7 +498,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
     const targetJid = quoted?.key?.participant || senderJid;
     const targetName = resolveDisplayName(targetJid, quoted?.pushName);
 
-    // Ping & Menu & Info
     if (cmd === 'ping' || cmd === 'ping2') {
         const t0 = Date.now();
         await sendBotMessage(sock, remoteJid, { text: `🏓 ${cmd.toUpperCase()}: ${Date.now() - t0}ms` }, { quoted: msg });
@@ -500,7 +520,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // ID, Profile, Bio, Privacy, Online, Owner info
     if (cmd === 'id' || cmd === 'getlid') {
         await sendBotMessage(sock, remoteJid, { text: `🆔 چت: \`${remoteJid}\`\n👤 کاربر: \`${targetJid}\`` }, { quoted: msg });
         return true;
@@ -609,7 +628,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // Group & Channels
     if (cmd === 'join') {
         if (!args) {
             await sendBotMessage(sock, remoteJid, { text: `⚠️ مثال: ${PREFIX}join https://chat.whatsapp.com/CODE` }, { quoted: msg });
@@ -747,7 +765,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // Media & Messages
     if (cmd === 'vv' || cmd === 'vv2') {
         await handleUnlockViewOnce(sock, remoteJid, msg);
         return true;
@@ -794,7 +811,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // Toggles & Config
     const toggleKeys = [
         'autoread', 'autoreact', 'autotyping', 'welcome', 'goodbye',
         'antilink', 'antidelete', 'anticall', 'antistatus', 'antivv', 'autovv'
@@ -843,7 +859,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // Image, Text & Utilities
     if (cmd === 'img' || cmd === 'getimage') {
         const query = args || BOT_NAME;
         const imgUrl = `https://picsum.photos/seed/${encodeURIComponent(query)}/800/600`;
@@ -1053,10 +1068,8 @@ function attachEvents(sock, number, sessionFolder) {
                     if (handledCmd) continue;
                 }
 
-                if (!msg.key.fromMe && !isGroup) {
-                    const specificReply = autoReplies[lowerCmd];
-                    const finalReply = specificReply || DEFAULT_FALLBACK_REPLY;
-                    await sendBotMessage(sock, remoteJid, { text: finalReply }, { quoted: msg });
+                if (!msg.key.fromMe && autoReplies[lowerCmd]) {
+                    await sendBotMessage(sock, remoteJid, { text: autoReplies[lowerCmd] }, { quoted: msg });
                 } else if (!msg.key.fromMe && isGroup && autoReplies[lowerCmd]) {
                     await sendBotMessage(sock, remoteJid, { text: autoReplies[lowerCmd] }, { quoted: msg });
                 }
@@ -1064,6 +1077,31 @@ function attachEvents(sock, number, sessionFolder) {
                 console.error('Message handling error:', err);
             }
         }
+    });
+}
+
+async function waitForSocketReady(sock, timeoutMs = 15000) {
+    if (sock.ws?.readyState === 1) return;
+
+    await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            cleanup();
+            reject(new Error('مهلت زمانی آماده شدن سوکت به پایان رسید.'));
+        }, timeoutMs);
+
+        const onUpdate = (update) => {
+            if (update.qr || update.connection === 'open' || update.connection === 'connecting') {
+                clearTimeout(timer);
+                cleanup();
+                resolve();
+            }
+        };
+
+        const cleanup = () => {
+            sock.ev?.off('connection.update', onUpdate);
+        };
+
+        sock.ev.on('connection.update', onUpdate);
     });
 }
 
@@ -1145,9 +1183,22 @@ app.post('/pair', async (req, res) => {
         const sock = await startSocket(number, { freshSession: true });
 
         if (!sock.authState.creds.registered) {
-            await delay(1200);
-            const rawCode = await sock.requestPairingCode(number, acceptedCode);
-            const finalCode = normalizePairingCode(rawCode || acceptedCode);
+            await waitForSocketReady(sock);
+
+            let rawCode;
+            try {
+                rawCode = acceptedCode.length === 8
+                    ? await sock.requestPairingCode(number, acceptedCode)
+                    : await sock.requestPairingCode(number);
+            } catch {
+                rawCode = await sock.requestPairingCode(number);
+            }
+
+            const finalCode = String(rawCode || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+            if (!finalCode) {
+                throw new Error('کد تایید از سمت واتساپ دریافت نشد.');
+            }
+
             const formatted = finalCode.match(/.{1,4}/g)?.join('-') || finalCode;
 
             return res.json({
@@ -1167,7 +1218,7 @@ app.post('/pair', async (req, res) => {
     } catch (err) {
         console.error('Pair error:', err);
         return res.status(500).json({
-            error: 'خطا در تولید کد یا ارتباط با واتساپ. کمی بعد دوباره تلاش کنید.'
+            error: `خطا در تولید کد: ${err.message || 'لطفاً کمی بعد دوباره تلاش کنید.'}`
         });
     }
 });
