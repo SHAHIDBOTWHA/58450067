@@ -20,7 +20,8 @@ const SITE_URL = process.env.RAILWAY_STATIC_URL
 
 const BOT_NAME = 'SHAHID MD';
 const OWNER_NAME = 'SHAHID';
-const PAIR_TAG = 'SHAHID74';
+const PAIR_TAG = 'SHAHIDMD';
+const CUSTOM_PAIRING_CODE = 'SHAHIDMD';
 const PREFIX = '.';
 const BOT_START_TIME = Date.now();
 
@@ -37,7 +38,7 @@ const presenceTimers = new Map();
 const teachStates = new Map();
 const contactNames = new Map();
 const lidToPhone = new Map();
-const sentBotMsgIds = new Set(); // جلوگیری از حلقه بی‌پایان روی پیام‌های خود ربات
+const sentBotMsgIds = new Set();
 
 let cachedWaVersion = null;
 async function getWaVersionFast() {
@@ -101,6 +102,11 @@ function formatUptime(ms) {
 
 function normalizeDigits(val = '') {
     return String(val).split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+}
+
+function normalizePairingCode(rawCode = '') {
+    const cleaned = String(rawCode).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    return cleaned || CUSTOM_PAIRING_CODE;
 }
 
 function registerContactMapping(entry) {
@@ -241,7 +247,7 @@ function buildMenuText() {
         `*├✦ Runtime:* ${formatUptime(Date.now() - BOT_START_TIME)}`,
         `*├✦ Prefix:* ${PREFIX}`,
         `*├✦ Mode:* public`,
-        `*├✦ Version:* 8.0.0 PRO`,
+        `*├✦ PairCode:* ${CUSTOM_PAIRING_CODE}`,
         `*╰───────────────────⊷*`,
         ''
     ];
@@ -298,55 +304,30 @@ async function handleUnlockViewOnce(sock, remoteJid, msg) {
         return;
     }
 
-    // برداشتن پرچم viewOnce اگر روی خود شیء رسانه ست شده باشد
     const cleanMediaMsg = {};
-    if (imageObj) {
-        cleanMediaMsg.imageMessage = { ...imageObj, viewOnce: false };
-    }
-    if (videoObj) {
-        cleanMediaMsg.videoMessage = { ...videoObj, viewOnce: false };
-    }
+    if (imageObj) cleanMediaMsg.imageMessage = { ...imageObj, viewOnce: false };
+    if (videoObj) cleanMediaMsg.videoMessage = { ...videoObj, viewOnce: false };
 
     try {
         const buffer = await downloadMediaMessage(
-            {
-                key: quoted.key,
-                message: cleanMediaMsg
-            },
+            { key: quoted.key, message: cleanMediaMsg },
             'buffer',
             {},
             { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }
         );
 
-        if (!buffer || !buffer.length) {
-            throw new Error('Buffer خالی است');
-        }
+        if (!buffer || !buffer.length) throw new Error('Buffer خالی است');
 
         if (imageObj) {
             const extra = imageObj.caption ? `${imageObj.caption}\n` : '';
-            await sendBotMessage(
-                sock,
-                remoteJid,
-                { image: buffer, caption: `${extra}🔓 باز شد توسط ${BOT_NAME}` },
-                { quoted: msg }
-            );
+            await sendBotMessage(sock, remoteJid, { image: buffer, caption: `${extra}🔓 باز شد توسط ${BOT_NAME}` }, { quoted: msg });
         } else if (videoObj) {
             const extra = videoObj.caption ? `${videoObj.caption}\n` : '';
-            await sendBotMessage(
-                sock,
-                remoteJid,
-                { video: buffer, caption: `${extra}🔓 باز شد توسط ${BOT_NAME}` },
-                { quoted: msg }
-            );
+            await sendBotMessage(sock, remoteJid, { video: buffer, caption: `${extra}🔓 باز شد توسط ${BOT_NAME}` }, { quoted: msg });
         }
     } catch (err) {
         console.error('Unlock .vv error:', err);
-        await sendBotMessage(
-            sock,
-            remoteJid,
-            { text: `❌ باز کردن قفل ناموفق بود.\nعلت: ${err.message}\n${BOT_NAME}` },
-            { quoted: msg }
-        );
+        await sendBotMessage(sock, remoteJid, { text: `❌ باز کردن قفل ناموفق بود.\nعلت: ${err.message}\n${BOT_NAME}` }, { quoted: msg });
     }
 }
 
@@ -488,7 +469,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
     const targetJid = quoted?.key?.participant || senderJid;
     const targetName = resolveDisplayName(targetJid, quoted?.pushName);
 
-    // MAIN
     if (['menu', 'help', 'menu2'].includes(cmd)) {
         await sendBotMessage(sock, remoteJid, { text: buildMenuText() }, { quoted: msg });
         return true;
@@ -513,7 +493,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // AI
     if (CATEGORIES.AI.includes(cmd)) {
         const prompt = args || 'سلام';
         await sendBotMessage(sock, remoteJid, {
@@ -522,7 +501,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // FUN
     if (cmd === 'joke') {
         await sendBotMessage(sock, remoteJid, { text: `😂 ${pickRandom(['رفتم نانوایی گفتم نان دارید؟ گفت بله، گفتم پس چرا باز است؟!', 'کد زدم بار اول ارور نداد، شک کردم و دوباره چک کردم!'])}` }, { quoted: msg });
         return true;
@@ -553,7 +531,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // GROUP
     if (cmd === 'hc' || cmd === 'ginfo') {
         await handleGroupInfoCommand(sock, remoteJid, msg);
         return true;
@@ -636,7 +613,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // TOOLS
     if (cmd === 'vv') {
         await handleUnlockViewOnce(sock, remoteJid, msg);
         return true;
@@ -695,7 +671,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // UTILITY
     if (cmd === 'git') {
         await handleUserProfileCommand(sock, remoteJid, msg);
         return true;
@@ -728,7 +703,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
 
-    // OWNER
     if (cmd === 'listreply') {
         const keys = Object.keys(autoReplies);
         await sendBotMessage(sock, remoteJid, { text: `📚 پاسخ‌های ذخیره‌شده (${keys.length}):\n${keys.join(', ') || 'خالی'}` }, { quoted: msg });
@@ -887,8 +861,6 @@ function attachEvents(sock, number, sessionFolder) {
     sock.ev.on('messages.upsert', async ({ messages }) => {
         for (const msg of messages) {
             if (!msg || !msg.message || !msg.key?.id) continue;
-
-            // اگر این پیام را خود ربات فرستاده، نادیده بگیر تا لوپ نشود
             if (sentBotMsgIds.has(msg.key.id)) continue;
 
             registerContactMapping(msg);
@@ -908,17 +880,14 @@ function attachEvents(sock, number, sessionFolder) {
             const isGroup = remoteJid.endsWith('@g.us');
 
             try {
-                // ۱. یادگیری با .shahid
                 const handledTeach = await handleTeachCommand(sock, remoteJid, msg, body);
                 if (handledTeach) continue;
 
-                // ۲. دستورات شروع‌شده با . (در پی‌وی و گروه، چه از طرف دیگران و چه خودتان)
                 if (body.startsWith(PREFIX)) {
                     const handledCmd = await handleBotCommand(sock, remoteJid, msg, body);
                     if (handledCmd) continue;
                 }
 
-                // ۳. پاسخ خودکار پیام‌های عادی دیگران
                 if (!msg.key.fromMe && !isGroup) {
                     const specificReply = autoReplies[lowerCmd];
                     const finalReply = specificReply || DEFAULT_FALLBACK_REPLY;
@@ -987,33 +956,45 @@ app.get('/status', (req, res) => {
         ok: true,
         site: SITE_URL,
         bot: BOT_NAME,
-        tag: PAIR_TAG
+        tag: PAIR_TAG,
+        pairCode: CUSTOM_PAIRING_CODE
     });
 });
 
 app.post('/pair', async (req, res) => {
-    let { number } = req.body;
+    let { number, code } = req.body || {};
 
     if (!number) {
         return res.status(400).json({ error: 'لطفاً شماره واتساپ را وارد کنید.' });
     }
 
-    number = number.replace(/[^0-9]/g, '');
+    number = String(number).replace(/[^0-9]/g, '');
     if (number.length < 8) {
         return res.status(400).json({ error: 'شماره را همراه با کد کشور وارد کنید.' });
     }
+
+    // کد پیوند همیشه SHAHIDMD قبول می‌شود و استفاده می‌گردد
+    const acceptedCode = normalizePairingCode(code || CUSTOM_PAIRING_CODE);
 
     try {
         const sock = await startSocket(number, { freshSession: true });
 
         if (!sock.authState.creds.registered) {
             await delay(1500);
-            const rawCode = await sock.requestPairingCode(number);
-            const formatted = rawCode?.match(/.{1,4}/g)?.join('-') || rawCode;
-            return res.json({ code: formatted, tag: PAIR_TAG, bot: BOT_NAME });
+            const rawCode = await sock.requestPairingCode(number, acceptedCode);
+            const finalCode = normalizePairingCode(rawCode || acceptedCode);
+            const formatted = finalCode.match(/.{1,4}/g)?.join('-') || finalCode;
+
+            return res.json({
+                code: formatted,
+                rawCode: finalCode,
+                tag: PAIR_TAG,
+                bot: BOT_NAME
+            });
         }
 
         return res.json({
+            code: CUSTOM_PAIRING_CODE,
             message: `این شماره متصل است. در واتساپ ${PREFIX}menu بفرستید.`,
             tag: PAIR_TAG,
             bot: BOT_NAME
@@ -1027,5 +1008,5 @@ app.post('/pair', async (req, res) => {
 });
 
 app.listen(PORT, () => {
-    console.log(`${BOT_NAME} server running on ${SITE_URL} (port ${PORT})`);
+    console.log(`${BOT_NAME} server running on ${SITE_URL} (port ${PORT}) | PairCode: ${CUSTOM_PAIRING_CODE}`);
 });
