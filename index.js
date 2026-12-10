@@ -73,6 +73,34 @@ function saveServersState(serversArr) {
 let serversState = loadServersState();
 const numberToServerId = new Map();
 
+const activeSockets = new Map();
+const presenceTimers = new Map();
+const contactNames = new Map();
+const lidToPhone = new Map();
+const sentBotMsgIds = new Set();
+const followedJids = new Set();
+const groupSettings = new Map();
+const botSettings = {
+    autoread: false,
+    autoreact: false,
+    autotyping: false,
+    welcome: false,
+    goodbye: false,
+    antilink: false,
+    antidelete: false,
+    anticall: false,
+    antistatus: false,
+    antivv: false,
+    autovv: false,
+    antigcstatus: false,
+    welcomeText: 'خوش آمدید به گروه!',
+    goodbyeText: 'خداحافظ!'
+};
+
+function getOnlineUsersCount() {
+    return activeSockets.size;
+}
+
 function syncConnectedCountsFromSessions() {
     const counts = new Map();
     for (const s of serversState) counts.set(s.id, 0);
@@ -109,30 +137,6 @@ function getOwnerLogoBuffer() {
     } catch {}
     return null;
 }
-
-const activeSockets = new Map();
-const presenceTimers = new Map();
-const contactNames = new Map();
-const lidToPhone = new Map();
-const sentBotMsgIds = new Set();
-const followedJids = new Set();
-const groupSettings = new Map();
-const botSettings = {
-    autoread: false,
-    autoreact: false,
-    autotyping: false,
-    welcome: false,
-    goodbye: false,
-    antilink: false,
-    antidelete: false,
-    anticall: false,
-    antistatus: false,
-    antivv: false,
-    autovv: false,
-    antigcstatus: false,
-    welcomeText: 'خوش آمدید به گروه!',
-    goodbyeText: 'خداحافظ!'
-};
 
 let cachedWaVersion = null;
 async function getWaVersionFast() {
@@ -263,7 +267,11 @@ function resolveDisplayName(jid, pushName) {
         contactNames.set(jid, pushName.trim());
         return pushName.trim();
     }
+    const digits = normalizeDigits(jid);
     if (contactNames.has(jid)) return contactNames.get(jid);
+    if (digits && contactNames.has(`${digits}@s.whatsapp.net`)) {
+        return contactNames.get(`${digits}@s.whatsapp.net`);
+    }
     return 'بدون نام';
 }
 
@@ -276,6 +284,42 @@ function unwrapMessage(message) {
     if (message.documentWithCaptionMessage?.message) return unwrapMessage(message.documentWithCaptionMessage.message);
     if (message.editedMessage?.message) return unwrapMessage(message.editedMessage.message);
     return message;
+}
+
+function extractViewOnceMedia(rawMessage) {
+    const hasVoWrapper = Boolean(
+        rawMessage?.viewOnceMessage ||
+        rawMessage?.viewOnceMessageV2 ||
+        rawMessage?.viewOnceMessageV2Extension ||
+        rawMessage?.ephemeralMessage?.message?.viewOnceMessage ||
+        rawMessage?.ephemeralMessage?.message?.viewOnceMessageV2 ||
+        rawMessage?.ephemeralMessage?.message?.viewOnceMessageV2Extension
+    );
+
+    const unwrapped = unwrapMessage(rawMessage);
+    if (!unwrapped) return null;
+
+    const img = unwrapped.imageMessage;
+    const vid = unwrapped.videoMessage;
+
+    const isVoImg = Boolean(img && (img.viewOnce || hasVoWrapper));
+    const isVoVid = Boolean(vid && (vid.viewOnce || hasVoWrapper));
+
+    if (isVoImg) {
+        return {
+            mediaType: 'image',
+            mediaObj: img,
+            cleanMsg: { imageMessage: { ...img, viewOnce: false } }
+        };
+    }
+    if (isVoVid) {
+        return {
+            mediaType: 'video',
+            mediaObj: vid,
+            cleanMsg: { videoMessage: { ...vid, viewOnce: false } }
+        };
+    }
+    return null;
 }
 
 function findContextInfo(obj) {
@@ -329,6 +373,15 @@ function extractTextFromMessage(rawMessage) {
     ).trim();
 }
 
+const OWNER_ONLY_COMMANDS = new Set([
+    'setppall', 'fullpp', 'cpp', 'setname', 'updatebio', 'ownername', 'ownernumber',
+    'mode', 'prefix', 'block', 'unblock', 'join', 'newgc', 'leave', 'out', 'rs',
+    'kick', 'promote', 'demote', 'mute', 'unmute', 'revoke', 'updategname', 'updategdesc',
+    'accept', 'reject', 'acceptall', 'rejectall', 'autoread', 'autoreact', 'autotyping',
+    'welcome', 'goodbye', 'setwelcome', 'setgoodbye', 'antilink', 'antidelete', 'anticall',
+    'antistatus', 'antivv', 'autovv', 'antigcstatus'
+]);
+
 const COMMAND_DESCRIPTIONS = {
     ping: 'پینگ',
     ping2: 'تست سرعت',
@@ -341,26 +394,16 @@ const COMMAND_DESCRIPTIONS = {
     runtime: 'زمان فعالیت',
     info: 'اطلاعات ربات',
     botinfo: 'مشخصات ربات',
-    ai: 'هوش مصنوعی',
-    bot: 'پاسخ هوشمند',
-    gpt: 'چت جی‌پی‌تی',
-    gpt2: 'جی‌پی‌تی ۲',
-    gpt3: 'جی‌پی‌تی ۳',
-    gpt4: 'جی‌پی‌تی ۴',
-    gpt4o: 'جی‌پی‌تی ۴اُ',
-    gpt5: 'جی‌پی‌تی ۵',
-    chatgpt: 'دستیار چت',
-    gemini: 'جمینای',
     id: 'آیدی چت و کاربر',
     getlid: 'دریافت لید',
     me: 'مشخصات من',
-    getpp: 'دریافت پروفایل',
+    getpp: 'دریافت پروفایل و مشخصات',
     fetch: 'واکشی لینک',
     setname: 'تغییر نام پروفایل',
     getbio: 'دریافت بیوگرافی',
     updatebio: 'تغییر بیوگرافی',
-    setppall: 'تغییر عکس پروفایل و لوگو',
-    fullpp: 'تغییر عکس کامل پروفایل',
+    setppall: 'تغییر عکس پروفایل و سایت',
+    fullpp: 'تغییر عکس کامل پروفایل و سایت',
     botdp: 'عکس پروفایل ربات',
     privacy: 'تنظیمات حریم خصوصی',
     getprivacy: 'وضعیت حریم خصوصی',
@@ -416,7 +459,7 @@ const COMMAND_DESCRIPTIONS = {
     follow2: 'دنبال سریع',
     unfollow: 'لغو دنبال کردن',
     unfollow2: 'لغو دنبال سریع',
-    status: 'وضعیت ربات',
+    status: 'وضعیت و تعداد آنلاین',
     status2: 'گزارش وضعیت',
     autoread: 'خواندن خودکار پیام‌ها',
     autoreact: 'واکنش خودکار',
@@ -429,7 +472,7 @@ const COMMAND_DESCRIPTIONS = {
     antidelete: 'ضد حذف پیام',
     anticall: 'ضد تماس',
     antistatus: 'ضد استاتوس',
-    antivv: 'ضد پیام یک‌بار مصرف',
+    antivv: 'ضد یک‌بار مصرف (ارسال به چت خودتان)',
     autovv: 'باز کردن خودکار یک‌بار مصرف',
     mode: 'تغییر حالت ربات',
     prefix: 'تغییر پیشوند',
@@ -448,7 +491,7 @@ const COMMAND_DESCRIPTIONS = {
     convert: 'تبدیل فایل/متن',
     sts: 'خلاصه کردن متن',
     rs: 'ریست تنظیمات',
-    cpp: 'تغییر عکس پروفایل و لوگو',
+    cpp: 'تغییر عکس پروفایل و سایت',
     structure: 'ساختار ربات',
     praytime: 'اوقات شرعی',
     caption: 'دریافت کپشن',
@@ -459,15 +502,11 @@ const COMMAND_DESCRIPTIONS = {
 const MENU_CATEGORIES = [
     {
         title: 'MAIN',
-        cmds: ['menu', 'menu2', 'help', 'alive', 'ping', 'ping2', 'uptime', 'runtime', 'owner', 'info', 'botinfo']
-    },
-    {
-        title: 'AI',
-        cmds: ['ai', 'bot', 'gpt', 'gpt2', 'gpt3', 'gpt4', 'gpt4o', 'gpt5', 'chatgpt', 'gemini']
+        cmds: ['menu', 'menu2', 'help', 'alive', 'ping', 'ping2', 'uptime', 'runtime', 'owner', 'info', 'botinfo', 'status', 'status2']
     },
     {
         title: 'OWNER & PROFILE',
-        cmds: ['setppall', 'fullpp', 'cpp', 'botdp', 'getpp', 'setname', 'getbio', 'updatebio', 'ownername', 'ownernumber', 'privacy', 'getprivacy', 'blocklist', 'setonline']
+        cmds: ['setppall', 'fullpp', 'cpp', 'botdp', 'getpp', 'setname', 'getbio', 'updatebio', 'ownername', 'ownernumber', 'privacy', 'getprivacy', 'blocklist', 'setonline', 'block', 'unblock', 'pair', 'rs']
     },
     {
         title: 'GROUP',
@@ -475,7 +514,7 @@ const MENU_CATEGORIES = [
     },
     {
         title: 'TOOLS & MEDIA',
-        cmds: ['vv', 'vv2', 'forward', 'paymsg', 'id', 'getlid', 'me', 'fetch', 'block', 'unblock', 'pair', 'follow', 'follow2', 'unfollow', 'unfollow2', 'status', 'status2', 'img', 'getimage', 'define', 'font', 'fancy', 'sticker', 'attp', 'upscale1', 'unblur', 'removebg', 'enhance1', 'colorize', 'convert', 'sts', 'rs', 'structure', 'praytime', 'caption', 'url']
+        cmds: ['vv', 'vv2', 'forward', 'paymsg', 'id', 'getlid', 'me', 'fetch', 'follow', 'follow2', 'unfollow', 'unfollow2', 'img', 'getimage', 'define', 'font', 'fancy', 'sticker', 'attp', 'upscale1', 'unblur', 'removebg', 'enhance1', 'colorize', 'convert', 'sts', 'structure', 'praytime', 'caption', 'url']
     },
     {
         title: 'SETTINGS & CHANNELS',
@@ -491,6 +530,7 @@ function buildMenuText(style = 1) {
     const lines = [
         `✦ *${title}*`,
         `┣✦ *Commands:* ${ALL_COMMANDS.length}`,
+        `┣✦ *Online Users:* ${getOnlineUsersCount()}`,
         `┣✦ *Runtime:* ${formatUptime(Date.now() - BOT_START_TIME)}`,
         `┣✦ *Prefix:* ${PREFIX}`,
         `┣✦ *Mode:* ${BOT_MODE}`,
@@ -518,6 +558,7 @@ function buildConnectedWithCommandsCaption(number, serverName = '') {
         `✅ *ربات ${BOT_NAME} وصل شد!*`,
         `📱 *شماره متصل:* ${number}`,
         serverName ? `🖥️ *سرور:* ${serverName}` : `⚡ *وضعیت:* آنلاین و آماده`,
+        `👥 *کاربران آنلاین:* ${getOnlineUsersCount()}`,
         `✦ *Commands:* ${ALL_COMMANDS.length} | *Prefix:* ${PREFIX} | *PairCode:* ${CUSTOM_PAIRING_CODE}`,
         `────────────────────────`
     ];
@@ -532,6 +573,93 @@ function buildConnectedWithCommandsCaption(number, serverName = '') {
     }
 
     return lines.join('\n');
+}
+
+async function sendUserProfileInfo(sock, remoteJid, quotedMsg, targetJid, explicitName = '') {
+    const digits = normalizeDigits(targetJid);
+    const cleanJid = digits ? `${digits}@s.whatsapp.net` : targetJid;
+    const phoneDisplay = digits || extractPhoneFromJid(targetJid);
+    const nameDisplay = explicitName || resolveDisplayName(cleanJid) || resolveDisplayName(targetJid);
+
+    const caption = [
+        `👤 *نام کاربر:* ${nameDisplay}`,
+        `📞 *شماره:* ${phoneDisplay}`
+    ].join('\n');
+
+    let ppUrl = null;
+    for (const candidateJid of [cleanJid, targetJid].filter(Boolean)) {
+        try {
+            ppUrl = await sock.profilePictureUrl(candidateJid, 'image');
+            if (ppUrl) break;
+        } catch {}
+    }
+
+    if (ppUrl) {
+        await sendBotMessage(sock, remoteJid, { image: { url: ppUrl }, caption }, { quoted: quotedMsg });
+        return;
+    }
+
+    const logoBuf = getOwnerLogoBuffer();
+    if (logoBuf) {
+        await sendBotMessage(
+            sock,
+            remoteJid,
+            { image: logoBuf, caption: `${caption}\n⚠️ _(عکس پروفایل خصوصی یا تنظیم نشده است)_` },
+            { quoted: quotedMsg }
+        );
+        return;
+    }
+
+    await sendBotMessage(
+        sock,
+        remoteJid,
+        { text: `${caption}\n⚠️ *عکس پروفایل:* یافت نشد` },
+        { quoted: quotedMsg }
+    );
+}
+
+async function forwardViewOnceToSelf(sock, number, remoteJid, msg) {
+    if (!botSettings.antivv) return;
+    if (msg.key?.fromMe) return;
+
+    const vo = extractViewOnceMedia(msg.message);
+    if (!vo) return;
+
+    const selfJid = sock.user?.id
+        ? `${normalizeDigits(sock.user.id)}@s.whatsapp.net`
+        : `${number}@s.whatsapp.net`;
+
+    const senderJid = msg.key.participant || msg.participant || remoteJid;
+    const senderPhone = extractPhoneFromJid(senderJid);
+    const senderName = resolveDisplayName(senderJid, msg.pushName);
+    const chatLabel = remoteJid.endsWith('@g.us') ? `گروه (${remoteJid})` : `چت خصوصی (${extractPhoneFromJid(remoteJid)})`;
+
+    try {
+        const buffer = await downloadMediaMessage(
+            { key: msg.key, message: vo.cleanMsg },
+            'buffer',
+            {},
+            { logger: pino({ level: 'silent' }), reuploadRequest: sock.updateMediaMessage }
+        );
+
+        if (!buffer || !buffer.length) return;
+
+        const infoCaption = [
+            `🛡️ *ضد یک‌بار مصرف (.antivv)*`,
+            `👤 *نام فرستنده:* ${senderName}`,
+            `📞 *شماره فرستنده:* ${senderPhone}`,
+            `💬 *محل ارسال:* ${chatLabel}`,
+            vo.mediaObj.caption ? `📝 *کپشن اصلی:* ${vo.mediaObj.caption}` : ''
+        ].filter(Boolean).join('\n');
+
+        if (vo.mediaType === 'image') {
+            await sendBotMessage(sock, selfJid, { image: buffer, caption: infoCaption });
+        } else {
+            await sendBotMessage(sock, selfJid, { video: buffer, caption: infoCaption });
+        }
+    } catch (err) {
+        console.error('antivv forward error:', err.message);
+    }
 }
 
 function stylizeText(text, fancy = false) {
@@ -640,11 +768,23 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return false;
     }
 
+    const ownerOnly = OWNER_ONLY_COMMANDS.has(cmd) || cmd === 'getpp';
+    if (ownerOnly && !isOwnerMessage(sock, msg, remoteJid)) {
+        await sendBotMessage(
+            sock,
+            remoteJid,
+            { text: `⛔ این دستور فقط برای شماره مالک (${OWNER_NUMBER}) فعال است.` },
+            { quoted: msg }
+        );
+        return true;
+    }
+
     const isGroup = remoteJid.endsWith('@g.us');
     const senderJid = msg.key.participant || msg.participant || remoteJid;
     const senderName = resolveDisplayName(senderJid, msg.pushName);
     const quoted = getQuotedMessage(msg);
-    const targetJid = quoted?.key?.participant || senderJid;
+    const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+    const targetJid = mentioned[0] || quoted?.key?.participant || senderJid;
     const targetName = resolveDisplayName(targetJid, quoted?.pushName);
 
     if (cmd === 'ping' || cmd === 'ping2') {
@@ -667,7 +807,7 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
     if (cmd === 'alive') {
-        await sendBotMessage(sock, remoteJid, { text: `🟢 ${BOT_NAME} آنلاین است.` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `🟢 ${BOT_NAME} آنلاین است | آنلاین‌ها: ${getOnlineUsersCount()}` }, { quoted: msg });
         return true;
     }
     if (cmd === 'uptime' || cmd === 'runtime') {
@@ -676,18 +816,7 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
     }
     if (cmd === 'info' || cmd === 'botinfo') {
         await sendBotMessage(sock, remoteJid, {
-            text: `🤖 *${BOT_NAME}*\n✦ Commands: ${ALL_COMMANDS.length}\n✦ Prefix: ${PREFIX}\n✦ Mode: ${BOT_MODE}\n✦ Runtime: ${formatUptime(Date.now() - BOT_START_TIME)}`
-        }, { quoted: msg });
-        return true;
-    }
-    if (['ai', 'bot', 'gpt', 'gpt2', 'gpt3', 'gpt4', 'gpt4o', 'gpt5', 'chatgpt', 'gemini'].includes(cmd)) {
-        const promptText = args || extractTextFromMessage(quoted?.message) || '';
-        if (!promptText) {
-            await sendBotMessage(sock, remoteJid, { text: `🤖 مثال: ${PREFIX}${cmd} سلام، چطور می‌توانی کمک کنی؟` }, { quoted: msg });
-            return true;
-        }
-        await sendBotMessage(sock, remoteJid, {
-            text: `🤖 *${cmd.toUpperCase()} (${BOT_NAME}):*\nپیام شما دریافت شد: «${promptText}»`
+            text: `🤖 *${BOT_NAME}*\n✦ Commands: ${ALL_COMMANDS.length}\n✦ Online Users: ${getOnlineUsersCount()}\n✦ Prefix: ${PREFIX}\n✦ Mode: ${BOT_MODE}\n✦ Runtime: ${formatUptime(Date.now() - BOT_START_TIME)}`
         }, { quoted: msg });
         return true;
     }
@@ -700,19 +829,31 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         await sendBotMessage(sock, remoteJid, { text: `👤 نام: ${senderName}\n📞 شماره: ${extractPhoneFromJid(senderJid)}` }, { quoted: msg });
         return true;
     }
-    if (cmd === 'getpp' || cmd === 'botdp') {
-        const jidToFetch = cmd === 'botdp' ? (sock.user?.id || remoteJid) : targetJid;
-        try {
-            const url = await sock.profilePictureUrl(jidToFetch, 'image');
-            await sendBotMessage(sock, remoteJid, { image: { url }, caption: `🖼️ پروفایل ${resolveDisplayName(jidToFetch)}` }, { quoted: msg });
-        } catch {
-            const logoBuf = getOwnerLogoBuffer();
-            if (logoBuf) {
-                await sendBotMessage(sock, remoteJid, { image: logoBuf, caption: `🖼️ عکس ${BOT_NAME}` }, { quoted: msg });
-            } else {
-                await sendBotMessage(sock, remoteJid, { text: `⚠️ عکس پروفایل یافت نشد.` }, { quoted: msg });
-            }
+    if (cmd === 'getpp') {
+        const argDigits = normalizeDigits(args);
+        if (argDigits) {
+            const numJid = `${argDigits}@s.whatsapp.net`;
+            await sendUserProfileInfo(sock, remoteJid, msg, numJid);
+            return true;
         }
+        if (quoted?.key?.participant) {
+            await sendUserProfileInfo(sock, remoteJid, msg, quoted.key.participant, quoted.pushName);
+            return true;
+        }
+        if (mentioned[0]) {
+            await sendUserProfileInfo(sock, remoteJid, msg, mentioned[0]);
+            return true;
+        }
+        if (!isGroup) {
+            await sendUserProfileInfo(sock, remoteJid, msg, remoteJid);
+            return true;
+        }
+        await sendUserProfileInfo(sock, remoteJid, msg, senderJid, msg.pushName);
+        return true;
+    }
+    if (cmd === 'botdp') {
+        const jidToFetch = sock.user?.id || remoteJid;
+        await sendUserProfileInfo(sock, remoteJid, msg, jidToFetch, BOT_NAME);
         return true;
     }
     if (cmd === 'fetch') {
@@ -757,15 +898,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
     if (cmd === 'setppall' || cmd === 'fullpp' || cmd === 'cpp') {
-        if (!isOwnerMessage(sock, msg, remoteJid)) {
-            await sendBotMessage(
-                sock,
-                remoteJid,
-                { text: `⛔ این دستور فقط برای مالک ربات (${OWNER_NUMBER}) فعال است.` },
-                { quoted: msg }
-            );
-            return true;
-        }
         const qImg = unwrapMessage(quoted?.message)?.imageMessage;
         if (!qImg) {
             await sendBotMessage(sock, remoteJid, { text: `⚠️ روی یک عکس ریپلای کنید و ${PREFIX}${cmd} بزنید.` }, { quoted: msg });
@@ -779,7 +911,7 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         await sendBotMessage(
             sock,
             remoteJid,
-            { image: buf, caption: `✅ عکس پروفایل و لوگوی ${BOT_NAME} ذخیره شد.` },
+            { image: buf, caption: `✅ عکس پروفایل و تصویر سایت (${BOT_NAME}) تغییر کرد و ذخیره شد.` },
             { quoted: msg }
         );
         return true;
@@ -866,7 +998,6 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
     if (cmd === 'kick' || cmd === 'promote' || cmd === 'demote') {
-        const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
         const userToAction = mentioned[0] || quoted?.key?.participant;
         if (!userToAction) {
             await sendBotMessage(sock, remoteJid, { text: `⚠️ کاربر را منشن یا ریپلای کنید.` }, { quoted: msg });
@@ -1000,7 +1131,7 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
     }
     if (cmd === 'status' || cmd === 'status2') {
         await sendBotMessage(sock, remoteJid, {
-            text: `📊 ${BOT_NAME} | Mode: ${BOT_MODE} | Prefix: ${PREFIX} | Uptime: ${formatUptime(Date.now() - BOT_START_TIME)}`
+            text: `📊 ${BOT_NAME} | Online Users: ${getOnlineUsersCount()} | Mode: ${BOT_MODE} | Prefix: ${PREFIX} | Uptime: ${formatUptime(Date.now() - BOT_START_TIME)}`
         }, { quoted: msg });
         return true;
     }
@@ -1013,7 +1144,10 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         if (args === 'on') botSettings[cmd] = true;
         else if (args === 'off') botSettings[cmd] = false;
         else botSettings[cmd] = !botSettings[cmd];
-        await sendBotMessage(sock, remoteJid, { text: `⚙️ ${cmd}: *${botSettings[cmd] ? 'ON' : 'OFF'}*` }, { quoted: msg });
+        const extraNote = cmd === 'antivv' && botSettings[cmd]
+            ? '\n📩 عکس‌ها و ویدیوهای یک‌بار مصرف در چت شخصی خودتان ظاهر می‌شوند.'
+            : '';
+        await sendBotMessage(sock, remoteJid, { text: `⚙️ ${cmd}: *${botSettings[cmd] ? 'ON' : 'OFF'}*${extraNote}` }, { quoted: msg });
         return true;
     }
     if (cmd === 'setwelcome') {
@@ -1048,7 +1182,7 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
     }
     if (cmd === 'settings') {
         await sendBotMessage(sock, remoteJid, {
-            text: `⚙️ تنظیمات:\nMode: ${BOT_MODE} | Prefix: ${PREFIX}\n${Object.entries(botSettings).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => `• ${k}: ${v ? 'ON' : 'OFF'}`).join('\n')}`
+            text: `⚙️ تنظیمات:\nOnline Users: ${getOnlineUsersCount()} | Mode: ${BOT_MODE} | Prefix: ${PREFIX}\n${Object.entries(botSettings).filter(([, v]) => typeof v === 'boolean').map(([k, v]) => `• ${k}: ${v ? 'ON' : 'OFF'}`).join('\n')}`
         }, { quoted: msg });
         return true;
     }
@@ -1115,7 +1249,7 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
     }
     if (cmd === 'structure') {
         await sendBotMessage(sock, remoteJid, {
-            text: `🏗️ ساختار ${BOT_NAME}:\n• Express Server\n• Baileys Socket\n• ${ALL_COMMANDS.length} Commands`
+            text: `🏗️ ساختار ${BOT_NAME}:\n• Express Server\n• Baileys Socket\n• ${ALL_COMMANDS.length} Commands\n• Online Users: ${getOnlineUsersCount()}`
         }, { quoted: msg });
         return true;
     }
@@ -1252,6 +1386,10 @@ function attachEvents(sock, number, sessionFolder) {
             const senderJid = msg.key.participant || msg.participant || remoteJid;
             if (msg.pushName && senderJid) {
                 contactNames.set(senderJid, msg.pushName.trim());
+                const senderDigits = normalizeDigits(senderJid);
+                if (senderDigits) {
+                    contactNames.set(`${senderDigits}@s.whatsapp.net`, msg.pushName.trim());
+                }
             }
 
             if (botSettings.autoread && msg.key) {
@@ -1260,6 +1398,8 @@ function attachEvents(sock, number, sessionFolder) {
             if (botSettings.autotyping) {
                 sock.sendPresenceUpdate('composing', remoteJid).catch(() => {});
             }
+
+            await forwardViewOnceToSelf(sock, number, remoteJid, msg);
 
             const body = extractTextFromMessage(msg.message);
             if (!body) continue;
@@ -1374,6 +1514,7 @@ app.get('/servers', (req, res) => {
     res.json({
         ok: true,
         bot: BOT_NAME,
+        onlineUsers: getOnlineUsersCount(),
         servers: serversState
     });
 });
@@ -1381,7 +1522,7 @@ app.get('/servers', (req, res) => {
 app.post('/update-profile-pic', async (req, res) => {
     const { ownerNumber, imageBase64, serverId } = req.body || {};
     if (normalizeDigits(ownerNumber) !== normalizeDigits(OWNER_NUMBER)) {
-        return res.status(403).json({ error: 'فقط مالک ربات (93747507719) اجازه این کار را دارد.' });
+        return res.status(403).json({ error: `فقط مالک ربات (${OWNER_NUMBER}) اجازه این کار را دارد.` });
     }
 
     const buf = saveOwnerLogoFromBase64(imageBase64);
@@ -1404,7 +1545,8 @@ app.post('/update-profile-pic', async (req, res) => {
 
     return res.json({
         ok: true,
-        message: `✅ عکس لوگو ذخیره شد و روی ${updatedCount} حساب متصل اعمال گردید.`
+        onlineUsers: getOnlineUsersCount(),
+        message: `✅ عکس لوگو و سایت ذخیره شد و روی ${updatedCount} حساب متصل اعمال گردید.`
     });
 });
 
@@ -1416,6 +1558,7 @@ app.get('/status', (req, res) => {
         bot: BOT_NAME,
         tag: PAIR_TAG,
         pairCode: CUSTOM_PAIRING_CODE,
+        onlineUsers: getOnlineUsersCount(),
         commandsCount: ALL_COMMANDS.length,
         serversCount: serversState.length
     });
@@ -1464,6 +1607,7 @@ app.post('/pair', async (req, res) => {
                 rawCode: finalCode,
                 serverId: parsedServerId,
                 serverName: targetServer.name,
+                onlineUsers: getOnlineUsersCount(),
                 tag: PAIR_TAG,
                 bot: BOT_NAME
             });
@@ -1475,6 +1619,7 @@ app.post('/pair', async (req, res) => {
             code: CUSTOM_PAIRING_CODE,
             serverId: parsedServerId,
             serverName: targetServer.name,
+            onlineUsers: getOnlineUsersCount(),
             message: `این شماره روی ${targetServer.name} متصل است. در واتساپ ${PREFIX}menu بفرستید.`,
             tag: PAIR_TAG,
             bot: BOT_NAME
