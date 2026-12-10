@@ -363,28 +363,20 @@
             border-radius: 10px;
             border: 1.5px solid var(--primary-blue);
             background: var(--panel-bg);
-            color: transparent;
+            color: #ffffff;
             caret-color: #60a5fa;
             font-size: 15px;
+            font-weight: 600;
             letter-spacing: 1px;
             direction: ltr;
             text-align: left;
             outline: none;
         }
 
-        .phone-mask-overlay {
-            position: absolute;
-            left: 40px;
-            right: 14px;
-            font-size: 15px;
+        .phone-input::placeholder {
+            color: #6b7280;
+            font-weight: 400;
             letter-spacing: 1px;
-            color: #9ca3af;
-            pointer-events: none;
-            user-select: none;
-            text-align: left;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
         }
 
         .hint {
@@ -619,9 +611,9 @@
                     type="tel"
                     inputmode="numeric"
                     autocomplete="off"
-                    oninput="updatePhoneMask()"
+                    placeholder="937475xxxxx"
+                    oninput="cleanPhoneDigits()"
                 >
-                <div class="phone-mask-overlay" id="phoneMask">937475xxxxx</div>
             </div>
             <div class="hint">💡 Include country code (e.g., 93 for Afghanistan)</div>
 
@@ -678,7 +670,6 @@
         const OWNER_ONLY_NUMBER = '93747507719';
         const DEFAULT_PAIR_CODE = 'SHAHIDMD';
         const SAVED_LOGO_KEY = 'shahidmd_custom_logo_v1';
-        const DEFAULT_STATIC_LOGO = '/logo.png';
 
         document.getElementById('siteLink').innerText = BASE_URL;
 
@@ -717,14 +708,29 @@
         }
 
         function loadSavedLogo() {
-            try {
-                const saved = localStorage.getItem(SAVED_LOGO_KEY);
-                if (saved) {
-                    applyCustomLogoToDom(saved);
-                    return;
-                }
-            } catch {}
-            applyCustomLogoToDom(DEFAULT_STATIC_LOGO);
+            const img = document.getElementById('centerLogoImg');
+            const title = document.getElementById('centerLogoTitle');
+            const tag = document.getElementById('centerLogoTag');
+            const topIcon = document.getElementById('topMiniIcon');
+
+            img.onload = () => {
+                img.style.display = 'block';
+                title.style.display = 'none';
+                tag.style.display = 'none';
+                topIcon.innerHTML = `<img src="${img.src}" alt="S">`;
+            };
+
+            img.onerror = () => {
+                try {
+                    const saved = localStorage.getItem(SAVED_LOGO_KEY);
+                    if (saved) {
+                        img.onerror = null;
+                        img.src = saved;
+                    }
+                } catch {}
+            };
+
+            img.src = `${BASE_URL}/owner-logo?t=${Date.now()}`;
         }
 
         function isOwnerVerified() {
@@ -761,12 +767,12 @@
                 try {
                     localStorage.setItem(SAVED_LOGO_KEY, selectedImageBase64);
                 } catch {}
-                showStatus('✅ عکس داخل دایره SHAHID MD قرار گرفت.', 'info');
+                showStatus('✅ عکس انتخاب شد. برای ماندگار شدن در سایت و ربات، یکی از دکمه‌های زیر را بزنید.', 'info');
             };
             reader.readAsDataURL(file);
         }
 
-        function applyLogoOnly() {
+        async function applyLogoOnly() {
             if (!isOwnerVerified()) {
                 showStatus('فقط مالک اجازه تغییر دارد.', 'error');
                 return;
@@ -779,6 +785,22 @@
             try {
                 localStorage.setItem(SAVED_LOGO_KEY, selectedImageBase64);
             } catch {}
+
+            try {
+                const res = await fetch(BASE_URL + '/update-profile-pic', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        ownerNumber: OWNER_ONLY_NUMBER,
+                        imageBase64: selectedImageBase64
+                    })
+                });
+                if (res.ok) {
+                    showStatus('✅ عکس داخل دایره SHAHID MD روی سرور ذخیره شد.', 'info');
+                    return;
+                }
+            } catch {}
+
             showStatus('✅ عکس لوگوی دایره‌ای به‌روزرسانی شد.', 'info');
         }
 
@@ -803,7 +825,7 @@
                 });
                 const data = await res.json();
                 if (res.ok) {
-                    showStatus(data.message || '✅ عکس پروفایل ربات تغییر کرد.', 'info');
+                    showStatus(data.message || '✅ عکس ذخیره شد و پروفایل ربات تغییر کرد.', 'info');
                 } else {
                     showStatus(data.error || 'خطا در تغییر عکس پروفایل ربات.', 'error');
                 }
@@ -812,18 +834,10 @@
             }
         }
 
-        function formatHiddenPhoneDisplay(digits) {
-            if (!digits) return '937475xxxxx';
-            const visiblePrefix = digits.slice(0, Math.min(4, digits.length));
-            const hiddenLen = Math.max(5, digits.length - visiblePrefix.length);
-            return visiblePrefix + 'x'.repeat(hiddenLen);
-        }
-
-        function updatePhoneMask() {
+        function cleanPhoneDigits() {
             const input = document.getElementById('phone');
             const clean = input.value.replace(/[^0-9]/g, '');
             if (input.value !== clean) input.value = clean;
-            document.getElementById('phoneMask').innerText = formatHiddenPhoneDisplay(clean);
         }
 
         function renderServers() {
@@ -972,7 +986,7 @@
                     copyBtn.style.display = 'block';
 
                     showStatus(
-                        data.message || `✅ کد تایید برای ${srv ? srv.name : 'سرور'} (${formatHiddenPhoneDisplay(number)}) ارسال شد.`,
+                        data.message || `✅ کد تایید برای ${srv ? srv.name : 'سرور'} (${number}) ارسال شد.`,
                         'info'
                     );
                 } else {
@@ -1006,7 +1020,6 @@
         }
 
         loadSavedLogo();
-        updatePhoneMask();
         renderServers();
         updateActionButtonState();
         loadLiveServers();
