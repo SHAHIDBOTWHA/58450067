@@ -66,6 +66,13 @@
             justify-content: center;
             font-size: 14px;
             font-weight: 800;
+            overflow: hidden;
+        }
+
+        .mini-circle-icon img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
         }
 
         .brand-text {
@@ -128,11 +135,11 @@
             box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
         }
 
-        /* حلقه دایره‌ای چرخان SHAHID MD */
+        /* حلقه دایره‌ای چرخان SHAHID MD با عکس در مرکز */
         .ring-wrap {
             position: relative;
-            width: 96px;
-            height: 96px;
+            width: 102px;
+            height: 102px;
             margin: 0 auto 14px;
             display: flex;
             align-items: center;
@@ -158,8 +165,8 @@
         .ring-center {
             position: relative;
             z-index: 2;
-            width: 74px;
-            height: 74px;
+            width: 80px;
+            height: 80px;
             border-radius: 50%;
             background: linear-gradient(145deg, #2563eb, #1d4ed8);
             border: 2px solid rgba(147, 197, 253, 0.35);
@@ -169,17 +176,26 @@
             justify-content: center;
             color: #ffffff;
             box-shadow: 0 6px 20px rgba(37, 99, 235, 0.45);
+            overflow: hidden;
+        }
+
+        .ring-center img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 50%;
+            display: none;
         }
 
         .ring-title {
-            font-size: 10px;
+            font-size: 9.5px;
             font-weight: 800;
             letter-spacing: 0.4px;
             line-height: 1.15;
         }
 
         .ring-tag {
-            font-size: 8.5px;
+            font-size: 8px;
             opacity: 0.9;
             margin-top: 2px;
             font-weight: 700;
@@ -356,11 +372,6 @@
             outline: none;
         }
 
-        .phone-input::placeholder {
-            color: #6b7280;
-            letter-spacing: 0.4px;
-        }
-
         .phone-mask-overlay {
             position: absolute;
             left: 40px;
@@ -374,22 +385,6 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-        }
-
-        .code-input {
-            width: 100%;
-            padding: 12px 14px;
-            border-radius: 10px;
-            border: 1px solid var(--border-color);
-            background: var(--panel-bg);
-            color: var(--primary-bright);
-            font-weight: 700;
-            letter-spacing: 2px;
-            font-size: 14px;
-            direction: ltr;
-            text-align: left;
-            margin-bottom: 6px;
-            outline: none;
         }
 
         .hint {
@@ -480,6 +475,85 @@
             cursor: pointer;
         }
 
+        .owner-panel {
+            margin-top: 16px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            padding: 13px 12px;
+            text-align: right;
+        }
+
+        .owner-title-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+
+        .owner-title {
+            font-size: 12.5px;
+            font-weight: 700;
+            color: var(--primary-bright);
+        }
+
+        .owner-lock-tag {
+            font-size: 10.5px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(129, 140, 248, 0.15);
+            color: #c7d2fe;
+            border: 1px solid rgba(129, 140, 248, 0.35);
+        }
+
+        .owner-input {
+            width: 100%;
+            padding: 11px 13px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: #101827;
+            color: #f3f4f6;
+            font-size: 13px;
+            direction: ltr;
+            text-align: left;
+            outline: none;
+        }
+
+        .owner-controls {
+            display: none;
+            margin-top: 10px;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .owner-controls.unlocked {
+            display: flex;
+        }
+
+        .file-label {
+            display: block;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px dashed rgba(96, 165, 250, 0.5);
+            background: #101827;
+            color: #dbeafe;
+            font-size: 12px;
+            text-align: center;
+            cursor: pointer;
+        }
+
+        .btn-sec {
+            width: 100%;
+            padding: 10px;
+            border: none;
+            border-radius: 10px;
+            background: linear-gradient(90deg, #2563eb, #4f46e5);
+            color: #ffffff;
+            font-size: 12.5px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
         .ft {
             margin-top: 18px;
             padding-top: 13px;
@@ -501,7 +575,7 @@
 <body>
     <div class="topbar">
         <div class="brand-wrap">
-            <div class="mini-circle-icon">S</div>
+            <div class="mini-circle-icon" id="topMiniIcon">S</div>
             <div class="brand-text">
                 <div class="brand">SHAHID MD</div>
                 <div class="brand-sub">WhatsApp Pairing Gateway</div>
@@ -515,8 +589,9 @@
             <div class="ring-wrap">
                 <div class="orbit-ring"></div>
                 <div class="ring-center">
-                    <div class="ring-title">SHAHID MD</div>
-                    <div class="ring-tag">PAIRING</div>
+                    <img id="centerLogoImg" alt="SHAHID MD">
+                    <div class="ring-title" id="centerLogoTitle">SHAHID MD</div>
+                    <div class="ring-tag" id="centerLogoTag">PAIRING</div>
                 </div>
             </div>
 
@@ -546,13 +621,9 @@
                     autocomplete="off"
                     oninput="updatePhoneMask()"
                 >
-                <div class="phone-mask-overlay" id="phoneMask">92342758xxxxx</div>
+                <div class="phone-mask-overlay" id="phoneMask">937475xxxxx</div>
             </div>
-            <div class="hint">💡 Include country code (e.g., 92 for Pakistan, 93 for Afghanistan)</div>
-
-            <div class="lbl">Pair Code</div>
-            <input id="pairCodeInput" class="code-input" type="text" value="SHAHIDMD" maxlength="8" placeholder="SHAHIDMD">
-            <div class="hint">🔑 Default pairing code: SHAHIDMD</div>
+            <div class="hint">💡 Include country code (e.g., 93 for Afghanistan)</div>
 
             <button class="btn-gen" id="genBtn" onclick="getCode()" disabled>🔒 ابتدا سرور را انتخاب کنید</button>
 
@@ -560,6 +631,39 @@
 
             <div class="code-out" id="codeBox">SHAHIDMD</div>
             <button class="btn-copy" id="copyBtn" onclick="copyCode()">📋 Copy Pairing Code</button>
+
+            <div class="owner-panel">
+                <div class="owner-title-row">
+                    <div class="owner-title">تغییر عکس لوگو و پروفایل ربات</div>
+                    <div class="owner-lock-tag" id="ownerBadge">فقط مالک</div>
+                </div>
+                <input
+                    id="ownerAuthInput"
+                    class="owner-input"
+                    type="password"
+                    inputmode="numeric"
+                    placeholder="937475xxxxx"
+                    oninput="checkOwnerAccess()"
+                >
+                <div class="owner-controls" id="ownerControls">
+                    <label class="file-label" for="profileFileInput">
+                        🖼️ انتخاب عکس برای داخل دایره و پروفایل
+                    </label>
+                    <input
+                        id="profileFileInput"
+                        type="file"
+                        accept="image/*"
+                        style="display:none;"
+                        onchange="handleProfileImageSelect(event)"
+                    >
+                    <button type="button" class="btn-sec" onclick="applyLogoOnly()">
+                        ✨ گذاشتن عکس داخل دایره SHAHID MD
+                    </button>
+                    <button type="button" class="btn-sec" onclick="pushBotProfilePic()">
+                        📱 تغییر عکس پروفایل واتساپ ربات
+                    </button>
+                </div>
+            </div>
 
             <div class="ft">این ربات توسط SHAHID MD جور شده است.</div>
             <div class="link-txt" id="siteLink">https://58450067-production.up.railway.app</div>
@@ -570,6 +674,11 @@
         const BASE_URL = (window.location.origin && window.location.origin !== 'null')
             ? window.location.origin
             : 'https://58450067-production.up.railway.app';
+
+        const OWNER_ONLY_NUMBER = '93747507719';
+        const DEFAULT_PAIR_CODE = 'SHAHIDMD';
+        const SAVED_LOGO_KEY = 'shahidmd_custom_logo_v1';
+        const DEFAULT_STATIC_LOGO = '/logo.png';
 
         document.getElementById('siteLink').innerText = BASE_URL;
 
@@ -588,10 +697,123 @@
 
         let selectedServerId = null;
         let timer = null;
-        let lastCleanCode = 'SHAHIDMD';
+        let lastCleanCode = DEFAULT_PAIR_CODE;
+        let selectedImageBase64 = '';
+
+        function applyCustomLogoToDom(src) {
+            if (!src) return;
+            const img = document.getElementById('centerLogoImg');
+            const title = document.getElementById('centerLogoTitle');
+            const tag = document.getElementById('centerLogoTag');
+            const topIcon = document.getElementById('topMiniIcon');
+
+            img.onload = () => {
+                img.style.display = 'block';
+                title.style.display = 'none';
+                tag.style.display = 'none';
+                topIcon.innerHTML = `<img src="${src}" alt="S">`;
+            };
+            img.src = src;
+        }
+
+        function loadSavedLogo() {
+            try {
+                const saved = localStorage.getItem(SAVED_LOGO_KEY);
+                if (saved) {
+                    applyCustomLogoToDom(saved);
+                    return;
+                }
+            } catch {}
+            applyCustomLogoToDom(DEFAULT_STATIC_LOGO);
+        }
+
+        function isOwnerVerified() {
+            const val = document.getElementById('ownerAuthInput').value.replace(/[^0-9]/g, '');
+            return val === OWNER_ONLY_NUMBER;
+        }
+
+        function checkOwnerAccess() {
+            const controls = document.getElementById('ownerControls');
+            const badge = document.getElementById('ownerBadge');
+            if (isOwnerVerified()) {
+                controls.classList.add('unlocked');
+                badge.innerText = 'تایید شد';
+                badge.style.color = '#4ade80';
+            } else {
+                controls.classList.remove('unlocked');
+                badge.innerText = 'فقط مالک';
+                badge.style.color = '#c7d2fe';
+            }
+        }
+
+        function handleProfileImageSelect(event) {
+            if (!isOwnerVerified()) {
+                showStatus('دسترسی غیرمجاز است.', 'error');
+                return;
+            }
+            const file = event.target.files?.[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = () => {
+                selectedImageBase64 = String(reader.result || '');
+                applyCustomLogoToDom(selectedImageBase64);
+                try {
+                    localStorage.setItem(SAVED_LOGO_KEY, selectedImageBase64);
+                } catch {}
+                showStatus('✅ عکس داخل دایره SHAHID MD قرار گرفت.', 'info');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function applyLogoOnly() {
+            if (!isOwnerVerified()) {
+                showStatus('فقط مالک اجازه تغییر دارد.', 'error');
+                return;
+            }
+            if (!selectedImageBase64) {
+                showStatus('ابتدا یک عکس انتخاب کنید.', 'error');
+                return;
+            }
+            applyCustomLogoToDom(selectedImageBase64);
+            try {
+                localStorage.setItem(SAVED_LOGO_KEY, selectedImageBase64);
+            } catch {}
+            showStatus('✅ عکس لوگوی دایره‌ای به‌روزرسانی شد.', 'info');
+        }
+
+        async function pushBotProfilePic() {
+            if (!isOwnerVerified()) {
+                showStatus('فقط مالک اجازه تغییر عکس پروفایل ربات را دارد.', 'error');
+                return;
+            }
+            if (!selectedImageBase64) {
+                showStatus('ابتدا یک عکس انتخاب کنید.', 'error');
+                return;
+            }
+            try {
+                const res = await fetch(BASE_URL + '/update-profile-pic', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        ownerNumber: OWNER_ONLY_NUMBER,
+                        imageBase64: selectedImageBase64,
+                        serverId: selectedServerId
+                    })
+                });
+                const data = await res.json();
+                if (res.ok) {
+                    showStatus(data.message || '✅ عکس پروفایل ربات تغییر کرد.', 'info');
+                } else {
+                    showStatus(data.error || 'خطا در تغییر عکس پروفایل ربات.', 'error');
+                }
+            } catch {
+                showStatus('ارتباط با سرور برای تغییر عکس پروفایل برقرار نشد.', 'error');
+            }
+        }
 
         function formatHiddenPhoneDisplay(digits) {
-            if (!digits) return '92342758xxxxx';
+            if (!digits) return '937475xxxxx';
             const visiblePrefix = digits.slice(0, Math.min(4, digits.length));
             const hiddenLen = Math.max(5, digits.length - visiblePrefix.length);
             return visiblePrefix + 'x'.repeat(hiddenLen);
@@ -664,9 +886,7 @@
                     renderServers();
                     updateActionButtonState();
                 }
-            } catch {
-                // در صورت عدم دسترسی موقت به سرور، مقادیر فعلی حفظ می‌شوند
-            }
+            } catch {}
         }
 
         function showStatus(text, type = 'info') {
@@ -714,7 +934,6 @@
 
             const rawPhone = document.getElementById('phone').value.trim();
             const number = rawPhone.replace(/[^0-9]/g, '');
-            const codeInput = document.getElementById('pairCodeInput').value.trim().toUpperCase() || 'SHAHIDMD';
             const codeBox = document.getElementById('codeBox');
             const copyBtn = document.getElementById('copyBtn');
 
@@ -736,7 +955,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         number,
-                        code: codeInput,
+                        code: DEFAULT_PAIR_CODE,
                         serverId: selectedServerId
                     })
                 });
@@ -786,6 +1005,7 @@
             }
         }
 
+        loadSavedLogo();
         updatePhoneMask();
         renderServers();
         updateActionButtonState();
