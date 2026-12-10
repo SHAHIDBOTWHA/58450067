@@ -202,9 +202,8 @@ function normalizeDigits(val = '') {
 }
 
 function isOwnerMessage(sock, msg, remoteJid) {
-    const rawSender = msg.key.fromMe
-        ? (sock.user?.id || `${OWNER_NUMBER}@s.whatsapp.net`)
-        : (msg.key.participant || msg.participant || remoteJid || '');
+    if (msg.key?.fromMe) return true;
+    const rawSender = msg.key.participant || msg.participant || remoteJid || '';
     const digits = normalizeDigits(rawSender);
     const mappedDigits = lidToPhone.get(digits) || digits;
     return mappedDigits === normalizeDigits(OWNER_NUMBER);
@@ -332,117 +331,157 @@ function extractTextFromMessage(rawMessage) {
 
 const COMMAND_DESCRIPTIONS = {
     ping: 'پینگ',
-    ping2: 'تست',
-    menu: 'منو',
-    menu2: 'فهرست',
-    help: 'راهنما',
-    owner: 'مالک',
-    alive: 'وضعیت',
-    uptime: 'آپتایم',
-    id: 'آیدی',
-    getlid: 'لید',
-    me: 'من',
-    getpp: 'پروفایل',
-    fetch: 'واکشی',
-    setname: 'نام‌گذاری',
-    getbio: 'بیوگرافی',
-    updatebio: 'تغییربیو',
-    setppall: 'عکس‌عمومی',
-    fullpp: 'عکس‌کامل',
-    botdp: 'عکس‌ربات',
-    privacy: 'حریم',
-    getprivacy: 'وضعیت‌حریم',
-    blocklist: 'مسدودها',
-    setonline: 'آنلاین',
-    ownername: 'نام‌مالک',
-    ownernumber: 'شماره‌مالک',
-    link: 'لینک',
-    invite: 'دعوت',
-    join: 'ورود',
-    out: 'خروج',
+    ping2: 'تست سرعت',
+    menu: 'منوی دستورات',
+    menu2: 'فهرست سریع',
+    help: 'راهنمای ربات',
+    owner: 'اطلاعات مالک',
+    alive: 'وضعیت آنلاین بودن',
+    uptime: 'مدت روشن بودن',
+    runtime: 'زمان فعالیت',
+    info: 'اطلاعات ربات',
+    botinfo: 'مشخصات ربات',
+    ai: 'هوش مصنوعی',
+    bot: 'پاسخ هوشمند',
+    gpt: 'چت جی‌پی‌تی',
+    gpt2: 'جی‌پی‌تی ۲',
+    gpt3: 'جی‌پی‌تی ۳',
+    gpt4: 'جی‌پی‌تی ۴',
+    gpt4o: 'جی‌پی‌تی ۴اُ',
+    gpt5: 'جی‌پی‌تی ۵',
+    chatgpt: 'دستیار چت',
+    gemini: 'جمینای',
+    id: 'آیدی چت و کاربر',
+    getlid: 'دریافت لید',
+    me: 'مشخصات من',
+    getpp: 'دریافت پروفایل',
+    fetch: 'واکشی لینک',
+    setname: 'تغییر نام پروفایل',
+    getbio: 'دریافت بیوگرافی',
+    updatebio: 'تغییر بیوگرافی',
+    setppall: 'تغییر عکس پروفایل و لوگو',
+    fullpp: 'تغییر عکس کامل پروفایل',
+    botdp: 'عکس پروفایل ربات',
+    privacy: 'تنظیمات حریم خصوصی',
+    getprivacy: 'وضعیت حریم خصوصی',
+    blocklist: 'لیست مسدودها',
+    setonline: 'تنظیم وضعیت آنلاین',
+    ownername: 'تغییر نام مالک',
+    ownernumber: 'تغییر شماره مالک',
+    link: 'دریافت لینک گروه',
+    invite: 'دعوت به گروه',
+    join: 'ورود به گروه',
+    out: 'خروج از گروه',
     channel: 'کانال',
-    chinsta: 'اینستاگرام',
-    chsong: 'آهنگ',
-    chplay: 'پخش',
-    chvideo: 'ویدیو',
-    chtiktok: 'تیک‌تاک',
-    chfacebook: 'فیسبوک',
-    ginfo: 'اطلاعات‌گروه',
-    gcstatus: 'وضعیت‌گروه',
-    gcstatus2: 'تنظیمات‌گروه',
-    kick: 'اخراج',
-    promote: 'ارتقا',
-    demote: 'تنزل',
-    mute: 'بی‌صدا',
-    unmute: 'آزادسازی',
-    tagall: 'منشن‌همه',
-    tag: 'منشن',
-    everyone: 'همگانی',
-    poll: 'نظرسنجی',
-    vote: 'رای',
-    vote2: 'نتیجه',
-    requests: 'درخواست‌ها',
-    accept: 'قبول',
-    reject: 'رد',
-    acceptall: 'قبول‌همه',
-    rejectall: 'رد‌همه',
-    revoke: 'بازنشانی',
-    newgc: 'گروه جدید',
-    updategname: 'تغییرنام',
-    updategdesc: 'تغییروصف',
-    antigcstatus: 'ضدوضعیت',
-    vv: 'بازکردن',
-    vv2: 'نمایش',
-    forward: 'ارسال مجدد',
-    paymsg: 'پرداخت',
-    hidetag: 'منشن‌مخفی',
-    leave: 'ترک',
-    block: 'مسدود',
-    unblock: 'رفع‌مسدود',
-    pair: 'جفت‌سازی',
-    follow: 'دنبال‌کردن',
-    follow2: 'دنبال‌سریع',
-    unfollow: 'لغودنبال',
-    unfollow2: 'لغوسریع',
-    status: 'استاتوس',
-    status2: 'وضعیت‌ربات',
-    autoread: 'خواندن‌خودکار',
-    autoreact: 'واکنش‌خودکار',
-    autotyping: 'تایپ‌خودکار',
+    chinsta: 'کانال اینستاگرام',
+    chsong: 'کانال آهنگ',
+    chplay: 'کانال پخش',
+    chvideo: 'کانال ویدیو',
+    chtiktok: 'کانال تیک‌تاک',
+    chfacebook: 'کانال فیسبوک',
+    ginfo: 'اطلاعات گروه',
+    gcstatus: 'وضعیت گروه',
+    gcstatus2: 'تنظیمات گروه',
+    kick: 'اخراج عضو',
+    promote: 'ارتقا به ادمین',
+    demote: 'تنزل از ادمین',
+    mute: 'بی‌صدا کردن گروه',
+    unmute: 'آزاد کردن گروه',
+    tagall: 'منشن همه اعضا',
+    tag: 'منشن اعضا',
+    everyone: 'منشن همگانی',
+    poll: 'ساخت نظرسنجی',
+    vote: 'ثبت رای',
+    vote2: 'نمایش رای‌گیری',
+    requests: 'درخواست‌های عضویت',
+    accept: 'قبول درخواست',
+    reject: 'رد درخواست',
+    acceptall: 'قبول همه درخواست‌ها',
+    rejectall: 'رد همه درخواست‌ها',
+    revoke: 'بازنشانی لینک گروه',
+    newgc: 'ساخت گروه جدید',
+    updategname: 'تغییر نام گروه',
+    updategdesc: 'تغییر توضیحات گروه',
+    antigcstatus: 'ضد وضعیت گروه',
+    vv: 'باز کردن یک‌بار مصرف',
+    vv2: 'نمایش یک‌بار مصرف',
+    forward: 'ارسال مجدد پیام',
+    paymsg: 'پیام پرداخت',
+    hidetag: 'منشن مخفی',
+    leave: 'ترک گروه',
+    block: 'مسدود کردن کاربر',
+    unblock: 'رفع مسدودیت کاربر',
+    pair: 'دریافت کد جفت‌سازی',
+    follow: 'دنبال کردن',
+    follow2: 'دنبال سریع',
+    unfollow: 'لغو دنبال کردن',
+    unfollow2: 'لغو دنبال سریع',
+    status: 'وضعیت ربات',
+    status2: 'گزارش وضعیت',
+    autoread: 'خواندن خودکار پیام‌ها',
+    autoreact: 'واکنش خودکار',
+    autotyping: 'تایپ خودکار',
     welcome: 'خوش‌آمدگویی',
     goodbye: 'خداحافظی',
-    setwelcome: 'تنظیم‌خوش‌آمد',
-    setgoodbye: 'تنظیم‌خداحافظی',
-    antilink: 'ضدلینک',
-    antidelete: 'ضدحذف',
-    anticall: 'ضدتماس',
-    antistatus: 'ضداستاتوس',
-    antivv: 'ضدیک‌بار',
-    autovv: 'بازخودکار',
-    mode: 'حالت',
-    prefix: 'پیشوند',
-    settings: 'تنظیمات',
-    img: 'تصویر',
-    define: 'تعریف',
-    font: 'فونت',
-    fancy: 'فانتزی',
-    sticker: 'استیکر',
-    attp: 'متن‌متحرک',
-    upscale1: 'ارتقاکیفیت',
-    unblur: 'شفاف‌سازی',
-    removebg: 'حذف‌پس‌زمینه',
-    enhance1: 'بهبودتصویر',
-    colorize: 'رنگی‌سازی',
-    convert: 'تبدیل',
-    sts: 'خلاصه',
-    rs: 'ریست',
-    cpp: 'تغییرعکس',
-    structure: 'ساختار',
-    praytime: 'اوقات‌شرعی',
-    caption: 'کپشن',
-    getimage: 'دریافت‌عکس',
-    url: 'لینک‌سازی'
+    setwelcome: 'تنظیم متن خوش‌آمد',
+    setgoodbye: 'تنظیم متن خداحافظی',
+    antilink: 'ضد لینک',
+    antidelete: 'ضد حذف پیام',
+    anticall: 'ضد تماس',
+    antistatus: 'ضد استاتوس',
+    antivv: 'ضد پیام یک‌بار مصرف',
+    autovv: 'باز کردن خودکار یک‌بار مصرف',
+    mode: 'تغییر حالت ربات',
+    prefix: 'تغییر پیشوند',
+    settings: 'نمایش تنظیمات',
+    img: 'جستجو و ارسال تصویر',
+    define: 'تعریف کلمه',
+    font: 'تبدیل فونت متن',
+    fancy: 'متن فانتزی',
+    sticker: 'ساخت استیکر',
+    attp: 'متن طرح‌دار',
+    upscale1: 'ارتقای کیفیت عکس',
+    unblur: 'شفاف‌سازی عکس',
+    removebg: 'حذف پس‌زمینه عکس',
+    enhance1: 'بهبود تصویر',
+    colorize: 'رنگی‌سازی عکس',
+    convert: 'تبدیل فایل/متن',
+    sts: 'خلاصه کردن متن',
+    rs: 'ریست تنظیمات',
+    cpp: 'تغییر عکس پروفایل و لوگو',
+    structure: 'ساختار ربات',
+    praytime: 'اوقات شرعی',
+    caption: 'دریافت کپشن',
+    getimage: 'دریافت عکس',
+    url: 'تبدیل به لینک'
 };
+
+const MENU_CATEGORIES = [
+    {
+        title: 'MAIN',
+        cmds: ['menu', 'menu2', 'help', 'alive', 'ping', 'ping2', 'uptime', 'runtime', 'owner', 'info', 'botinfo']
+    },
+    {
+        title: 'AI',
+        cmds: ['ai', 'bot', 'gpt', 'gpt2', 'gpt3', 'gpt4', 'gpt4o', 'gpt5', 'chatgpt', 'gemini']
+    },
+    {
+        title: 'OWNER & PROFILE',
+        cmds: ['setppall', 'fullpp', 'cpp', 'botdp', 'getpp', 'setname', 'getbio', 'updatebio', 'ownername', 'ownernumber', 'privacy', 'getprivacy', 'blocklist', 'setonline']
+    },
+    {
+        title: 'GROUP',
+        cmds: ['ginfo', 'gcstatus', 'gcstatus2', 'link', 'invite', 'revoke', 'join', 'out', 'leave', 'newgc', 'updategname', 'updategdesc', 'kick', 'promote', 'demote', 'mute', 'unmute', 'tagall', 'tag', 'everyone', 'hidetag', 'poll', 'vote', 'vote2', 'requests', 'accept', 'reject', 'acceptall', 'rejectall', 'antigcstatus']
+    },
+    {
+        title: 'TOOLS & MEDIA',
+        cmds: ['vv', 'vv2', 'forward', 'paymsg', 'id', 'getlid', 'me', 'fetch', 'block', 'unblock', 'pair', 'follow', 'follow2', 'unfollow', 'unfollow2', 'status', 'status2', 'img', 'getimage', 'define', 'font', 'fancy', 'sticker', 'attp', 'upscale1', 'unblur', 'removebg', 'enhance1', 'colorize', 'convert', 'sts', 'rs', 'structure', 'praytime', 'caption', 'url']
+    },
+    {
+        title: 'SETTINGS & CHANNELS',
+        cmds: ['autoread', 'autoreact', 'autotyping', 'welcome', 'goodbye', 'setwelcome', 'setgoodbye', 'antilink', 'antidelete', 'anticall', 'antistatus', 'antivv', 'autovv', 'mode', 'prefix', 'settings', 'channel', 'chinsta', 'chsong', 'chplay', 'chvideo', 'chtiktok', 'chfacebook']
+    }
+];
 
 const ALL_COMMANDS = Object.keys(COMMAND_DESCRIPTIONS);
 const ALL_COMMANDS_SET = new Set(ALL_COMMANDS);
@@ -450,18 +489,23 @@ const ALL_COMMANDS_SET = new Set(ALL_COMMANDS);
 function buildMenuText(style = 1) {
     const title = style === 2 ? `${BOT_NAME} — QUICK LIST` : `${BOT_NAME} — COMMANDS`;
     const lines = [
-        `*╭┈───〔 ${title} 〕┈───⊷*`,
-        `*├✦ Owner:* ${OWNER_NAME}`,
-        `*├✦ Total:* ${ALL_COMMANDS.length}`,
-        `*├✦ Prefix:* ${PREFIX}`,
-        `*├✦ Mode:* ${BOT_MODE}`,
-        `*├✦ Runtime:* ${formatUptime(Date.now() - BOT_START_TIME)}`,
-        `*╰───────────────────⊷*`,
-        ''
+        `✦ *${title}*`,
+        `┣✦ *Commands:* ${ALL_COMMANDS.length}`,
+        `┣✦ *Runtime:* ${formatUptime(Date.now() - BOT_START_TIME)}`,
+        `┣✦ *Prefix:* ${PREFIX}`,
+        `┣✦ *Mode:* ${BOT_MODE}`,
+        `┗✦ *PairCode:* ${CUSTOM_PAIRING_CODE}`,
+        `────────────────────────`
     ];
 
-    for (const cmd of ALL_COMMANDS) {
-        lines.push(`*${PREFIX}${cmd}* — ${COMMAND_DESCRIPTIONS[cmd]}`);
+    for (const cat of MENU_CATEGORIES) {
+        lines.push('');
+        lines.push(`『 *${cat.title}* 』`);
+        lines.push(`────────────────────────`);
+        for (const cmd of cat.cmds) {
+            if (!COMMAND_DESCRIPTIONS[cmd]) continue;
+            lines.push(`❍ *${PREFIX}${cmd}* — ${COMMAND_DESCRIPTIONS[cmd]}`);
+        }
     }
 
     lines.push('');
@@ -470,21 +514,24 @@ function buildMenuText(style = 1) {
 }
 
 function buildConnectedWithCommandsCaption(number, serverName = '') {
-    const cmdList = ALL_COMMANDS.map((c) => `${PREFIX}${c}`).join(' • ');
-    return [
-        `╭───〔 *${BOT_NAME}* 〕───╮`,
-        ``,
-        `✅ *ربات وصل شد!*`,
-        `📱 شماره متصل: *${number}*`,
-        serverName ? `🖥️ سرور: *${serverName}*` : `⚡ وضعیت: *آنلاین و آماده*`,
-        `📋 تعداد دستورات: *${ALL_COMMANDS.length}*`,
-        ``,
-        `📌 *دستورات آماده:*`,
-        `${cmdList}`,
-        ``,
-        `برای مشاهده منوی کامل *${PREFIX}menu* بفرستید.`,
-        `╰────────────────────╯`
-    ].join('\n');
+    const lines = [
+        `✅ *ربات ${BOT_NAME} وصل شد!*`,
+        `📱 *شماره متصل:* ${number}`,
+        serverName ? `🖥️ *سرور:* ${serverName}` : `⚡ *وضعیت:* آنلاین و آماده`,
+        `✦ *Commands:* ${ALL_COMMANDS.length} | *Prefix:* ${PREFIX} | *PairCode:* ${CUSTOM_PAIRING_CODE}`,
+        `────────────────────────`
+    ];
+
+    for (const cat of MENU_CATEGORIES) {
+        lines.push('');
+        lines.push(`『 *${cat.title}* 』`);
+        for (const cmd of cat.cmds) {
+            if (!COMMAND_DESCRIPTIONS[cmd]) continue;
+            lines.push(`❍ *${PREFIX}${cmd}* — ${COMMAND_DESCRIPTIONS[cmd]}`);
+        }
+    }
+
+    return lines.join('\n');
 }
 
 function stylizeText(text, fancy = false) {
@@ -623,8 +670,25 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         await sendBotMessage(sock, remoteJid, { text: `🟢 ${BOT_NAME} آنلاین است.` }, { quoted: msg });
         return true;
     }
-    if (cmd === 'uptime') {
+    if (cmd === 'uptime' || cmd === 'runtime') {
         await sendBotMessage(sock, remoteJid, { text: `⏱️ ${formatUptime(Date.now() - BOT_START_TIME)}` }, { quoted: msg });
+        return true;
+    }
+    if (cmd === 'info' || cmd === 'botinfo') {
+        await sendBotMessage(sock, remoteJid, {
+            text: `🤖 *${BOT_NAME}*\n✦ Commands: ${ALL_COMMANDS.length}\n✦ Prefix: ${PREFIX}\n✦ Mode: ${BOT_MODE}\n✦ Runtime: ${formatUptime(Date.now() - BOT_START_TIME)}`
+        }, { quoted: msg });
+        return true;
+    }
+    if (['ai', 'bot', 'gpt', 'gpt2', 'gpt3', 'gpt4', 'gpt4o', 'gpt5', 'chatgpt', 'gemini'].includes(cmd)) {
+        const promptText = args || extractTextFromMessage(quoted?.message) || '';
+        if (!promptText) {
+            await sendBotMessage(sock, remoteJid, { text: `🤖 مثال: ${PREFIX}${cmd} سلام، چطور می‌توانی کمک کنی؟` }, { quoted: msg });
+            return true;
+        }
+        await sendBotMessage(sock, remoteJid, {
+            text: `🤖 *${cmd.toUpperCase()} (${BOT_NAME}):*\nپیام شما دریافت شد: «${promptText}»`
+        }, { quoted: msg });
         return true;
     }
 
@@ -704,13 +768,20 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         }
         const qImg = unwrapMessage(quoted?.message)?.imageMessage;
         if (!qImg) {
-            await sendBotMessage(sock, remoteJid, { text: `⚠️ روی یک عکس ریپلای کنید.` }, { quoted: msg });
+            await sendBotMessage(sock, remoteJid, { text: `⚠️ روی یک عکس ریپلای کنید و ${PREFIX}${cmd} بزنید.` }, { quoted: msg });
             return true;
         }
         const buf = await downloadMediaMessage({ key: quoted.key, message: { imageMessage: qImg } }, 'buffer', {}, { logger: pino({ level: 'silent' }) });
         fs.writeFileSync(ownerLogoFile, buf);
-        await sock.updateProfilePicture(sock.user.id, buf);
-        await sendBotMessage(sock, remoteJid, { text: `✅ عکس پروفایل و لوگوی ربات توسط مالک تغییر کرد.` }, { quoted: msg });
+        if (sock.user?.id) {
+            await sock.updateProfilePicture(sock.user.id, buf).catch(() => {});
+        }
+        await sendBotMessage(
+            sock,
+            remoteJid,
+            { image: buf, caption: `✅ عکس پروفایل و لوگوی ${BOT_NAME} ذخیره شد.` },
+            { quoted: msg }
+        );
         return true;
     }
     if (cmd === 'privacy') {
@@ -1089,6 +1160,19 @@ function stopKeepOnlineForNumber(number) {
     }
 }
 
+async function resolveConnectionImage(sock, number) {
+    const savedLogo = getOwnerLogoBuffer();
+    if (savedLogo) return { image: savedLogo };
+
+    try {
+        const jid = sock.user?.id || `${number}@s.whatsapp.net`;
+        const url = await sock.profilePictureUrl(jid, 'image');
+        if (url) return { image: { url } };
+    } catch {}
+
+    return null;
+}
+
 function attachEvents(sock, number, sessionFolder) {
     sock.ev.on('contacts.upsert', (contacts) => {
         for (const c of contacts) {
@@ -1119,10 +1203,10 @@ function attachEvents(sock, number, sessionFolder) {
                 const srvId = numberToServerId.get(number);
                 const srvName = serversState.find((s) => s.id === srvId)?.name || '';
                 const caption = buildConnectedWithCommandsCaption(number, srvName);
-                const logoBuf = getOwnerLogoBuffer();
+                const imgSource = await resolveConnectionImage(sock, number);
 
-                const payload = logoBuf
-                    ? { image: logoBuf, caption }
+                const payload = imgSource
+                    ? { ...imgSource, caption }
                     : { text: caption };
 
                 const userJid = `${number}@s.whatsapp.net`;
