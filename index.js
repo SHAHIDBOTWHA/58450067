@@ -22,6 +22,7 @@ const SITE_URL = process.env.RAILWAY_STATIC_URL
 const BOT_NAME = 'SHAHIDMD';
 let OWNER_NAME = 'SHAHIDMD';
 let OWNER_NUMBER = '93747507719';
+const OWNER_PASS = process.env.OWNER_PASS || 'SHAHIDMD2026';
 const PAIR_TAG = 'SHAHIDMD';
 const CUSTOM_PAIRING_CODE = 'SHAHIDMD';
 let PREFIX = '.';
@@ -407,7 +408,7 @@ function extractTextFromMessage(rawMessage) {
 }
 
 const OWNER_ONLY_COMMANDS = new Set([
-    'setppall', 'fullpp', 'cpp', 'setname', 'updatebio', 'ownername', 'ownernumber',
+    'setppall', 'setmypp', 'fullpp', 'cpp', 'setname', 'updatebio', 'ownername', 'ownernumber',
     'mode', 'prefix', 'block', 'unblock', 'join', 'newgc', 'leave', 'out', 'rs',
     'kick', 'promote', 'demote', 'mute', 'unmute', 'revoke', 'updategname', 'updategdesc',
     'accept', 'reject', 'acceptall', 'rejectall', 'autoread', 'autoreact', 'autotyping',
@@ -435,6 +436,7 @@ const COMMAND_DESCRIPTIONS = {
     setname: 'تغییر نام پروفایل',
     getbio: 'دریافت بیوگرافی',
     updatebio: 'تغییر بیوگرافی',
+    setmypp: 'تغییر عکس پروفایل خودتان',
     setppall: 'تغییر و ذخیره عکس پروفایل و سایت',
     fullpp: 'تغییر و ذخیره عکس کامل پروفایل و سایت',
     botdp: 'عکس پروفایل ربات',
@@ -539,7 +541,7 @@ const MENU_CATEGORIES = [
     },
     {
         title: 'OWNER & PROFILE',
-        cmds: ['setppall', 'fullpp', 'cpp', 'botdp', 'getpp', 'setname', 'getbio', 'updatebio', 'ownername', 'ownernumber', 'privacy', 'getprivacy', 'blocklist', 'setonline', 'block', 'unblock', 'pair', 'rs']
+        cmds: ['setmypp', 'setppall', 'fullpp', 'cpp', 'botdp', 'getpp', 'setname', 'getbio', 'updatebio', 'ownername', 'ownernumber', 'privacy', 'getprivacy', 'blocklist', 'setonline', 'block', 'unblock', 'pair', 'rs']
     },
     {
         title: 'GROUP',
@@ -928,6 +930,23 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         }
         await sock.updateProfileStatus(args);
         await sendBotMessage(sock, remoteJid, { text: `✅ بیو به‌روزرسانی شد.` }, { quoted: msg });
+        return true;
+    }
+    if (cmd === 'setmypp') {
+        const qImg = unwrapMessage(quoted?.message)?.imageMessage;
+        if (!qImg) {
+            await sendBotMessage(sock, remoteJid, { text: `⚠️ روی یک عکس ریپلای کنید و ${PREFIX}setmypp بزنید.` }, { quoted: msg });
+            return true;
+        }
+        const buf = await downloadMediaMessage({ key: quoted.key, message: { imageMessage: qImg } }, 'buffer', {}, { logger: pino({ level: 'silent' }) });
+        const myJid = sock.user?.id || `${normalizeDigits(OWNER_NUMBER)}@s.whatsapp.net`;
+        await sock.updateProfilePicture(myJid, buf);
+        await sendBotMessage(
+            sock,
+            remoteJid,
+            { image: buf, caption: `✅ عکس پروفایل واتساپ خودتان تغییر کرد.` },
+            { quoted: msg }
+        );
         return true;
     }
     if (cmd === 'setppall' || cmd === 'fullpp' || cmd === 'cpp') {
@@ -1590,9 +1609,12 @@ app.get('/servers', (req, res) => {
 });
 
 app.post('/update-profile-pic', async (req, res) => {
-    const { ownerNumber, imageBase64, serverId } = req.body || {};
+    const { ownerNumber, ownerPass, imageBase64, serverId } = req.body || {};
     if (normalizeDigits(ownerNumber) !== normalizeDigits(OWNER_NUMBER)) {
         return res.status(403).json({ error: `فقط مالک ربات (${OWNER_NUMBER}) اجازه این کار را دارد.` });
+    }
+    if (ownerPass !== OWNER_PASS) {
+        return res.status(403).json({ error: 'رمز مالک اشتباه است.' });
     }
 
     const buf = saveOwnerLogoFromBase64(imageBase64);
