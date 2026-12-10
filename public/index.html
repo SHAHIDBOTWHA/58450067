@@ -135,7 +135,6 @@
             box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
         }
 
-        /* حلقه دایره‌ای چرخان SHAHID MD با عکس در مرکز */
         .ring-wrap {
             position: relative;
             width: 102px;
@@ -509,6 +508,11 @@
             direction: ltr;
             text-align: left;
             outline: none;
+            margin-bottom: 8px;
+        }
+
+        .owner-input:last-child {
+            margin-bottom: 0;
         }
 
         .owner-controls {
@@ -627,14 +631,22 @@
             <div class="owner-panel">
                 <div class="owner-title-row">
                     <div class="owner-title">تغییر عکس لوگو و پروفایل ربات</div>
-                    <div class="owner-lock-tag" id="ownerBadge">فقط مالک</div>
+                    <div class="owner-lock-tag" id="ownerBadge">قفل شده</div>
                 </div>
                 <input
                     id="ownerAuthInput"
                     class="owner-input"
-                    type="password"
+                    type="tel"
                     inputmode="numeric"
-                    placeholder="937475xxxxx"
+                    placeholder="شماره مالک: 93747507719"
+                    oninput="checkOwnerAccess()"
+                >
+                <input
+                    id="ownerPassInput"
+                    class="owner-input"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="رمز مالک را وارد کنید"
                     oninput="checkOwnerAccess()"
                 >
                 <div class="owner-controls" id="ownerControls">
@@ -668,6 +680,7 @@
             : 'https://58450067-production.up.railway.app';
 
         const OWNER_ONLY_NUMBER = '93747507719';
+        const OWNER_SECRET_PASS = 'SHAHIDMD2026';
         const DEFAULT_PAIR_CODE = 'SHAHIDMD';
         const SAVED_LOGO_KEY = 'shahidmd_custom_logo_v1';
 
@@ -734,27 +747,35 @@
         }
 
         function isOwnerVerified() {
-            const val = document.getElementById('ownerAuthInput').value.replace(/[^0-9]/g, '');
-            return val === OWNER_ONLY_NUMBER;
+            const numVal = document.getElementById('ownerAuthInput').value.replace(/[^0-9]/g, '');
+            const passVal = document.getElementById('ownerPassInput').value;
+            return numVal === OWNER_ONLY_NUMBER && passVal === OWNER_SECRET_PASS;
         }
 
         function checkOwnerAccess() {
+            const numVal = document.getElementById('ownerAuthInput').value.replace(/[^0-9]/g, '');
+            const passVal = document.getElementById('ownerPassInput').value;
             const controls = document.getElementById('ownerControls');
             const badge = document.getElementById('ownerBadge');
-            if (isOwnerVerified()) {
+
+            if (numVal === OWNER_ONLY_NUMBER && passVal === OWNER_SECRET_PASS) {
                 controls.classList.add('unlocked');
-                badge.innerText = 'تایید شد';
+                badge.innerText = 'باز شد';
                 badge.style.color = '#4ade80';
+            } else if (numVal === OWNER_ONLY_NUMBER && passVal.length > 0) {
+                controls.classList.remove('unlocked');
+                badge.innerText = 'رمز اشتباه است';
+                badge.style.color = '#fda4af';
             } else {
                 controls.classList.remove('unlocked');
-                badge.innerText = 'فقط مالک';
+                badge.innerText = 'قفل شده';
                 badge.style.color = '#c7d2fe';
             }
         }
 
         function handleProfileImageSelect(event) {
             if (!isOwnerVerified()) {
-                showStatus('دسترسی غیرمجاز است.', 'error');
+                showStatus('ابتدا شماره و رمز مالک را درست وارد کنید.', 'error');
                 return;
             }
             const file = event.target.files?.[0];
@@ -767,14 +788,14 @@
                 try {
                     localStorage.setItem(SAVED_LOGO_KEY, selectedImageBase64);
                 } catch {}
-                showStatus('✅ عکس انتخاب شد. برای ماندگار شدن در سایت و ربات، یکی از دکمه‌های زیر را بزنید.', 'info');
+                showStatus('✅ عکس انتخاب شد. برای ذخیره شدن دکمه زیر را بزنید.', 'info');
             };
             reader.readAsDataURL(file);
         }
 
         async function applyLogoOnly() {
             if (!isOwnerVerified()) {
-                showStatus('فقط مالک اجازه تغییر دارد.', 'error');
+                showStatus('شماره یا رمز مالک اشتباه است.', 'error');
                 return;
             }
             if (!selectedImageBase64) {
@@ -792,6 +813,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         ownerNumber: OWNER_ONLY_NUMBER,
+                        ownerPass: OWNER_SECRET_PASS,
                         imageBase64: selectedImageBase64
                     })
                 });
@@ -806,7 +828,7 @@
 
         async function pushBotProfilePic() {
             if (!isOwnerVerified()) {
-                showStatus('فقط مالک اجازه تغییر عکس پروفایل ربات را دارد.', 'error');
+                showStatus('شماره یا رمز مالک اشتباه است.', 'error');
                 return;
             }
             if (!selectedImageBase64) {
@@ -819,6 +841,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         ownerNumber: OWNER_ONLY_NUMBER,
+                        ownerPass: OWNER_SECRET_PASS,
                         imageBase64: selectedImageBase64,
                         serverId: selectedServerId
                     })
