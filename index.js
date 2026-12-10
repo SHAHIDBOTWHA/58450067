@@ -32,8 +32,83 @@ const publicFolder = path.join(__dirname, 'public');
 const indexFile = path.join(publicFolder, 'index.html');
 const sessionsRoot = path.join(__dirname, 'sessions');
 const repliesFile = path.join(__dirname, 'replies.json');
+const serversFile = path.join(__dirname, 'servers.json');
+const ownerLogoFile = path.join(publicFolder, 'owner-logo.png');
 
+fs.mkdirSync(publicFolder, { recursive: true });
 fs.mkdirSync(sessionsRoot, { recursive: true });
+
+const SERVER_LIMIT = 50;
+const DEFAULT_SERVERS = Array.from({ length: 10 }, (_, idx) => ({
+    id: idx + 1,
+    name: `Server ${String(idx + 1).padStart(2, '0')}`,
+    connected: 0,
+    limit: SERVER_LIMIT,
+    active: true
+}));
+
+function loadServersState() {
+    try {
+        if (fs.existsSync(serversFile)) {
+            const raw = fs.readFileSync(serversFile, 'utf8');
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length === 10) {
+                return parsed;
+            }
+        }
+    } catch (err) {
+        console.error('Load servers error:', err.message);
+    }
+    return DEFAULT_SERVERS.map((s) => ({ ...s }));
+}
+
+function saveServersState(serversArr) {
+    try {
+        fs.writeFileSync(serversFile, JSON.stringify(serversArr, null, 2), 'utf8');
+    } catch (err) {
+        console.error('Save servers error:', err.message);
+    }
+}
+
+let serversState = loadServersState();
+const numberToServerId = new Map();
+
+function syncConnectedCountsFromSessions() {
+    const counts = new Map();
+    for (const s of serversState) counts.set(s.id, 0);
+
+    for (const [num, srvId] of numberToServerId.entries()) {
+        if (activeSockets.has(num) && counts.has(srvId)) {
+            counts.set(srvId, Math.min(SERVER_LIMIT, counts.get(srvId) + 1));
+        }
+    }
+
+    serversState = serversState.map((s) => ({
+        ...s,
+        connected: counts.get(s.id) ?? 0
+    }));
+    saveServersState(serversState);
+}
+
+function saveOwnerLogoFromBase64(imageBase64) {
+    if (!imageBase64 || typeof imageBase64 !== 'string') return null;
+    const base64Data = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
+    if (!base64Data) return null;
+    const buffer = Buffer.from(base64Data, 'base64');
+    if (!buffer.length) return null;
+    fs.writeFileSync(ownerLogoFile, buffer);
+    return buffer;
+}
+
+function getOwnerLogoBuffer() {
+    try {
+        if (fs.existsSync(ownerLogoFile)) {
+            const buf = fs.readFileSync(ownerLogoFile);
+            if (buf && buf.length > 0) return buf;
+        }
+    } catch {}
+    return null;
+}
 
 const activeSockets = new Map();
 const presenceTimers = new Map();
@@ -124,6 +199,15 @@ function formatUptime(ms) {
 
 function normalizeDigits(val = '') {
     return String(val).split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+}
+
+function isOwnerMessage(sock, msg, remoteJid) {
+    const rawSender = msg.key.fromMe
+        ? (sock.user?.id || `${OWNER_NUMBER}@s.whatsapp.net`)
+        : (msg.key.participant || msg.participant || remoteJid || '');
+    const digits = normalizeDigits(rawSender);
+    const mappedDigits = lidToPhone.get(digits) || digits;
+    return mappedDigits === normalizeDigits(OWNER_NUMBER);
 }
 
 function normalizePairingCode(rawCode = '') {
@@ -385,6 +469,24 @@ function buildMenuText(style = 1) {
     return lines.join('\n');
 }
 
+function buildConnectedWithCommandsCaption(number, serverName = '') {
+    const cmdList = ALL_COMMANDS.map((c) => `${PREFIX}${c}`).join(' • ');
+    return [
+        `╭───〔 *${BOT_NAME}* 〕───╮`,
+        ``,
+        `✅ *ربات وصل شد!*`,
+        `📱 شماره متصل: *${number}*`,
+        serverName ? `🖥️ سرور: *${serverName}*` : `⚡ وضعیت: *آنلاین و آماده*`,
+        `📋 تعداد دستورات: *${ALL_COMMANDS.length}*`,
+        ``,
+        `📌 *دستورات آماده:*`,
+        `${cmdList}`,
+        ``,
+        `برای مشاهده منوی کامل *${PREFIX}menu* بفرستید.`,
+        `╰────────────────────╯`
+    ].join('\n');
+}
+
 function stylizeText(text, fancy = false) {
     const mapNormal = {
         a: '𝖺', b: '𝖻', c: '𝖼', d: '𝖽', e: '𝖾', f: '𝖿', g: '𝗀', h: '𝗁', i: '𝗂', j: '𝗃',
@@ -504,7 +606,13 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
     if (cmd === 'menu' || cmd === 'menu2' || cmd === 'help') {
-        await sendBotMessage(sock, remoteJid, { text: buildMenuText(cmd === 'menu2' ? 2 : 1) }, { quoted: msg });
+        const logoBuf = getOwnerLogoBuffer();
+        const menuText = buildMenuText(cmd === 'menu2' ? 2 : 1);
+        if (logoBuf) {
+            await sendBotMessage(sock, remoteJid, { image: logoBuf, caption: menuText }, { quoted: msg });
+        } else {
+            await sendBotMessage(sock, remoteJid, { text: menuText }, { quoted: msg });
+        }
         return true;
     }
     if (cmd === 'owner') {
@@ -534,7 +642,12 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
             const url = await sock.profilePictureUrl(jidToFetch, 'image');
             await sendBotMessage(sock, remoteJid, { image: { url }, caption: `🖼️ پروفایل ${resolveDisplayName(jidToFetch)}` }, { quoted: msg });
         } catch {
-            await sendBotMessage(sock, remoteJid, { text: `⚠️ عکس پروفایل یافت نشد.` }, { quoted: msg });
+            const logoBuf = getOwnerLogoBuffer();
+            if (logoBuf) {
+                await sendBotMessage(sock, remoteJid, { image: logoBuf, caption: `🖼️ عکس ${BOT_NAME}` }, { quoted: msg });
+            } else {
+                await sendBotMessage(sock, remoteJid, { text: `⚠️ عکس پروفایل یافت نشد.` }, { quoted: msg });
+            }
         }
         return true;
     }
@@ -580,14 +693,24 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return true;
     }
     if (cmd === 'setppall' || cmd === 'fullpp' || cmd === 'cpp') {
+        if (!isOwnerMessage(sock, msg, remoteJid)) {
+            await sendBotMessage(
+                sock,
+                remoteJid,
+                { text: `⛔ این دستور فقط برای مالک ربات (${OWNER_NUMBER}) فعال است.` },
+                { quoted: msg }
+            );
+            return true;
+        }
         const qImg = unwrapMessage(quoted?.message)?.imageMessage;
         if (!qImg) {
             await sendBotMessage(sock, remoteJid, { text: `⚠️ روی یک عکس ریپلای کنید.` }, { quoted: msg });
             return true;
         }
         const buf = await downloadMediaMessage({ key: quoted.key, message: { imageMessage: qImg } }, 'buffer', {}, { logger: pino({ level: 'silent' }) });
+        fs.writeFileSync(ownerLogoFile, buf);
         await sock.updateProfilePicture(sock.user.id, buf);
-        await sendBotMessage(sock, remoteJid, { text: `✅ عکس پروفایل تغییر کرد.` }, { quoted: msg });
+        await sendBotMessage(sock, remoteJid, { text: `✅ عکس پروفایل و لوگوی ربات توسط مالک تغییر کرد.` }, { quoted: msg });
         return true;
     }
     if (cmd === 'privacy') {
@@ -988,28 +1111,24 @@ function attachEvents(sock, number, sessionFolder) {
 
         if (connection === 'open') {
             console.log(`Connected & Online: ${number} (${BOT_NAME})`);
+            syncConnectedCountsFromSessions();
             try {
                 await sock.sendPresenceUpdate('available');
                 startKeepOnline(sock, number);
 
-                const connectedMsg = {
-                    text: [
-                        `╭───〔 *${BOT_NAME}* 〕───╮`,
-                        ``,
-                        `✅ *ربات وصل شد!*`,
-                        `📱 شماره متصل: *${number}*`,
-                        `⚡ وضعیت: *آنلاین و آماده*`,
-                        `📋 تعداد بخش‌ها: *${ALL_COMMANDS.length}*`,
-                        ``,
-                        `برای مشاهده فهرست کامل، *${PREFIX}menu* بفرستید.`,
-                        `╰────────────────────╯`
-                    ].join('\n')
-                };
+                const srvId = numberToServerId.get(number);
+                const srvName = serversState.find((s) => s.id === srvId)?.name || '';
+                const caption = buildConnectedWithCommandsCaption(number, srvName);
+                const logoBuf = getOwnerLogoBuffer();
+
+                const payload = logoBuf
+                    ? { image: logoBuf, caption }
+                    : { text: caption };
 
                 const userJid = `${number}@s.whatsapp.net`;
-                await sendBotMessage(sock, userJid, connectedMsg).catch(() => {});
+                await sendBotMessage(sock, userJid, payload).catch(() => {});
                 if (sock.user?.id && normalizeDigits(sock.user.id) !== number) {
-                    await sendBotMessage(sock, sock.user.id, connectedMsg).catch(() => {});
+                    await sendBotMessage(sock, sock.user.id, payload).catch(() => {});
                 }
             } catch (e) {
                 console.error('Open event error:', e.message);
@@ -1024,6 +1143,8 @@ function attachEvents(sock, number, sessionFolder) {
 
             if (code === DisconnectReason.loggedOut) {
                 activeSockets.delete(number);
+                numberToServerId.delete(number);
+                syncConnectedCountsFromSessions();
                 fs.rmSync(sessionFolder, { recursive: true, force: true });
             } else if (shouldReconnect) {
                 await delay(800);
@@ -1144,7 +1265,7 @@ async function startSocket(number, { freshSession = false, isReconnect = false }
     return sock;
 }
 
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
 app.use(express.static(publicFolder));
 
 app.get('/', (req, res) => {
@@ -1154,19 +1275,80 @@ app.get('/', (req, res) => {
     return res.status(404).send('public/index.html not found');
 });
 
+app.get('/owner-logo', (req, res) => {
+    const buf = getOwnerLogoBuffer();
+    if (!buf) {
+        return res.status(404).send('No owner logo');
+    }
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.send(buf);
+});
+
+app.get('/servers', (req, res) => {
+    syncConnectedCountsFromSessions();
+    res.json({
+        ok: true,
+        bot: BOT_NAME,
+        servers: serversState
+    });
+});
+
+app.post('/update-profile-pic', async (req, res) => {
+    const { ownerNumber, imageBase64, serverId } = req.body || {};
+    if (normalizeDigits(ownerNumber) !== normalizeDigits(OWNER_NUMBER)) {
+        return res.status(403).json({ error: 'فقط مالک ربات (93747507719) اجازه این کار را دارد.' });
+    }
+
+    const buf = saveOwnerLogoFromBase64(imageBase64);
+    if (!buf) {
+        return res.status(400).json({ error: 'تصویر معتبر نیست.' });
+    }
+
+    let updatedCount = 0;
+    for (const [num, sock] of activeSockets.entries()) {
+        if (serverId && numberToServerId.get(num) !== Number(serverId)) continue;
+        try {
+            if (sock?.user?.id) {
+                await sock.updateProfilePicture(sock.user.id, buf);
+                updatedCount += 1;
+            }
+        } catch (err) {
+            console.error(`Update profile pic error for ${num}:`, err.message);
+        }
+    }
+
+    return res.json({
+        ok: true,
+        message: `✅ عکس لوگو ذخیره شد و روی ${updatedCount} حساب متصل اعمال گردید.`
+    });
+});
+
 app.get('/status', (req, res) => {
+    syncConnectedCountsFromSessions();
     res.json({
         ok: true,
         site: SITE_URL,
         bot: BOT_NAME,
         tag: PAIR_TAG,
         pairCode: CUSTOM_PAIRING_CODE,
-        commandsCount: ALL_COMMANDS.length
+        commandsCount: ALL_COMMANDS.length,
+        serversCount: serversState.length
     });
 });
 
 app.post('/pair', async (req, res) => {
-    let { number, code } = req.body || {};
+    let { number, code, serverId } = req.body || {};
+    const parsedServerId = Number(serverId);
+
+    if (!parsedServerId || parsedServerId < 1 || parsedServerId > 10) {
+        return res.status(400).json({ error: 'لطفاً ابتدا یکی از ۱۰ سرور را انتخاب کنید.' });
+    }
+
+    const targetServer = serversState.find((s) => s.id === parsedServerId);
+    if (!targetServer || !targetServer.active) {
+        return res.status(400).json({ error: 'سرور انتخاب‌شده در دسترس نیست.' });
+    }
 
     if (!number) {
         return res.status(400).json({ error: 'لطفاً شماره واتساپ را وارد کنید.' });
@@ -1180,6 +1362,7 @@ app.post('/pair', async (req, res) => {
     const desiredCode = normalizePairingCode(code || CUSTOM_PAIRING_CODE);
 
     try {
+        numberToServerId.set(number, parsedServerId);
         const sock = await startSocket(number, { freshSession: true });
 
         if (!sock.authState.creds.registered) {
@@ -1190,17 +1373,25 @@ app.post('/pair', async (req, res) => {
             const finalCode = normalizePairingCode(rawCode || desiredCode);
             const formatted = finalCode.match(/.{1,4}/g)?.join('-') || finalCode;
 
+            syncConnectedCountsFromSessions();
+
             return res.json({
                 code: formatted,
                 rawCode: finalCode,
+                serverId: parsedServerId,
+                serverName: targetServer.name,
                 tag: PAIR_TAG,
                 bot: BOT_NAME
             });
         }
 
+        syncConnectedCountsFromSessions();
+
         return res.json({
             code: CUSTOM_PAIRING_CODE,
-            message: `این شماره متصل است. در واتساپ ${PREFIX}menu بفرستید.`,
+            serverId: parsedServerId,
+            serverName: targetServer.name,
+            message: `این شماره روی ${targetServer.name} متصل است. در واتساپ ${PREFIX}menu بفرستید.`,
             tag: PAIR_TAG,
             bot: BOT_NAME
         });
