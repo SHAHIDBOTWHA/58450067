@@ -31,12 +31,58 @@ const BOT_START_TIME = Date.now();
 const publicFolder = path.join(__dirname, 'public');
 const indexFile = path.join(publicFolder, 'index.html');
 const sessionsRoot = path.join(__dirname, 'sessions');
-const repliesFile = path.join(__dirname, 'replies.json');
-const serversFile = path.join(__dirname, 'servers.json');
-const ownerLogoFile = path.join(publicFolder, 'owner-logo.png');
+const repliesFile = path.join(sessionsRoot, 'replies.json');
+const serversFile = path.join(sessionsRoot, 'servers.json');
+const ownerLogoPublicFile = path.join(publicFolder, 'owner-logo.png');
+const ownerLogoSavedFile = path.join(sessionsRoot, 'owner-logo.png');
 
 fs.mkdirSync(publicFolder, { recursive: true });
 fs.mkdirSync(sessionsRoot, { recursive: true });
+
+function saveLogoBytes(buffer) {
+    if (!buffer || !Buffer.isBuffer(buffer) || !buffer.length) return false;
+    try {
+        fs.writeFileSync(ownerLogoSavedFile, buffer);
+    } catch (e) {
+        console.error('Save logo to sessions error:', e.message);
+    }
+    try {
+        fs.writeFileSync(ownerLogoPublicFile, buffer);
+    } catch (e) {
+        console.error('Save logo to public error:', e.message);
+    }
+    return true;
+}
+
+function getOwnerLogoBuffer() {
+    for (const filePath of [ownerLogoSavedFile, ownerLogoPublicFile]) {
+        try {
+            if (fs.existsSync(filePath)) {
+                const buf = fs.readFileSync(filePath);
+                if (buf && buf.length > 0) {
+                    if (!fs.existsSync(ownerLogoSavedFile) && filePath !== ownerLogoSavedFile) {
+                        fs.writeFileSync(ownerLogoSavedFile, buf);
+                    }
+                    if (!fs.existsSync(ownerLogoPublicFile) && filePath !== ownerLogoPublicFile) {
+                        fs.writeFileSync(ownerLogoPublicFile, buf);
+                    }
+                    return buf;
+                }
+            }
+        } catch {}
+    }
+    return null;
+}
+
+function saveOwnerLogoFromBase64(imageBase64) {
+    if (!imageBase64 || typeof imageBase64 !== 'string') return null;
+    const base64Data = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
+    if (!base64Data) return null;
+    const buffer = Buffer.from(base64Data, 'base64');
+    if (!buffer.length) return null;
+    saveLogoBytes(buffer);
+    return buffer;
+}
 
 const SERVER_LIMIT = 50;
 const DEFAULT_SERVERS = Array.from({ length: 10 }, (_, idx) => ({
@@ -78,6 +124,7 @@ const presenceTimers = new Map();
 const contactNames = new Map();
 const lidToPhone = new Map();
 const sentBotMsgIds = new Set();
+const welcomeSentNumbers = new Set();
 const followedJids = new Set();
 const groupSettings = new Map();
 const botSettings = {
@@ -116,26 +163,6 @@ function syncConnectedCountsFromSessions() {
         connected: counts.get(s.id) ?? 0
     }));
     saveServersState(serversState);
-}
-
-function saveOwnerLogoFromBase64(imageBase64) {
-    if (!imageBase64 || typeof imageBase64 !== 'string') return null;
-    const base64Data = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').trim();
-    if (!base64Data) return null;
-    const buffer = Buffer.from(base64Data, 'base64');
-    if (!buffer.length) return null;
-    fs.writeFileSync(ownerLogoFile, buffer);
-    return buffer;
-}
-
-function getOwnerLogoBuffer() {
-    try {
-        if (fs.existsSync(ownerLogoFile)) {
-            const buf = fs.readFileSync(ownerLogoFile);
-            if (buf && buf.length > 0) return buf;
-        }
-    } catch {}
-    return null;
 }
 
 let cachedWaVersion = null;
@@ -205,12 +232,18 @@ function normalizeDigits(val = '') {
     return String(val).split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
 }
 
-function isOwnerMessage(sock, msg, remoteJid) {
+function isAuthorizedUser(sock, msg, remoteJid) {
     if (msg.key?.fromMe) return true;
     const rawSender = msg.key.participant || msg.participant || remoteJid || '';
     const digits = normalizeDigits(rawSender);
     const mappedDigits = lidToPhone.get(digits) || digits;
-    return mappedDigits === normalizeDigits(OWNER_NUMBER);
+    const sockDigits = normalizeDigits(sock.user?.id || '');
+    const sockMapped = lidToPhone.get(sockDigits) || sockDigits;
+
+    return (
+        mappedDigits === normalizeDigits(OWNER_NUMBER) ||
+        (sockMapped && mappedDigits === sockMapped)
+    );
 }
 
 function normalizePairingCode(rawCode = '') {
@@ -379,7 +412,7 @@ const OWNER_ONLY_COMMANDS = new Set([
     'kick', 'promote', 'demote', 'mute', 'unmute', 'revoke', 'updategname', 'updategdesc',
     'accept', 'reject', 'acceptall', 'rejectall', 'autoread', 'autoreact', 'autotyping',
     'welcome', 'goodbye', 'setwelcome', 'setgoodbye', 'antilink', 'antidelete', 'anticall',
-    'antistatus', 'antivv', 'autovv', 'antigcstatus'
+    'antistatus', 'antivv', 'autovv', 'antigcstatus', 'getpp'
 ]);
 
 const COMMAND_DESCRIPTIONS = {
@@ -402,8 +435,8 @@ const COMMAND_DESCRIPTIONS = {
     setname: 'تغییر نام پروفایل',
     getbio: 'دریافت بیوگرافی',
     updatebio: 'تغییر بیوگرافی',
-    setppall: 'تغییر عکس پروفایل و سایت',
-    fullpp: 'تغییر عکس کامل پروفایل و سایت',
+    setppall: 'تغییر و ذخیره عکس پروفایل و سایت',
+    fullpp: 'تغییر و ذخیره عکس کامل پروفایل و سایت',
     botdp: 'عکس پروفایل ربات',
     privacy: 'تنظیمات حریم خصوصی',
     getprivacy: 'وضعیت حریم خصوصی',
@@ -491,7 +524,7 @@ const COMMAND_DESCRIPTIONS = {
     convert: 'تبدیل فایل/متن',
     sts: 'خلاصه کردن متن',
     rs: 'ریست تنظیمات',
-    cpp: 'تغییر عکس پروفایل و سایت',
+    cpp: 'تغییر و ذخیره عکس پروفایل و سایت',
     structure: 'ساختار ربات',
     praytime: 'اوقات شرعی',
     caption: 'دریافت کپشن',
@@ -595,8 +628,10 @@ async function sendUserProfileInfo(sock, remoteJid, quotedMsg, targetJid, explic
     }
 
     if (ppUrl) {
-        await sendBotMessage(sock, remoteJid, { image: { url: ppUrl }, caption }, { quoted: quotedMsg });
-        return;
+        try {
+            await sendBotMessage(sock, remoteJid, { image: { url: ppUrl }, caption }, { quoted: quotedMsg });
+            return;
+        } catch {}
     }
 
     const logoBuf = getOwnerLogoBuffer();
@@ -768,12 +803,11 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
         return false;
     }
 
-    const ownerOnly = OWNER_ONLY_COMMANDS.has(cmd) || cmd === 'getpp';
-    if (ownerOnly && !isOwnerMessage(sock, msg, remoteJid)) {
+    if (OWNER_ONLY_COMMANDS.has(cmd) && !isAuthorizedUser(sock, msg, remoteJid)) {
         await sendBotMessage(
             sock,
             remoteJid,
-            { text: `⛔ این دستور فقط برای شماره مالک (${OWNER_NUMBER}) فعال است.` },
+            { text: `⛔ این دستور فقط برای مالک ربات (${OWNER_NUMBER}) و شماره متصل فعال است.` },
             { quoted: msg }
         );
         return true;
@@ -832,8 +866,7 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
     if (cmd === 'getpp') {
         const argDigits = normalizeDigits(args);
         if (argDigits) {
-            const numJid = `${argDigits}@s.whatsapp.net`;
-            await sendUserProfileInfo(sock, remoteJid, msg, numJid);
+            await sendUserProfileInfo(sock, remoteJid, msg, `${argDigits}@s.whatsapp.net`);
             return true;
         }
         if (quoted?.key?.participant) {
@@ -904,7 +937,7 @@ async function handleBotCommand(sock, remoteJid, msg, rawBody) {
             return true;
         }
         const buf = await downloadMediaMessage({ key: quoted.key, message: { imageMessage: qImg } }, 'buffer', {}, { logger: pino({ level: 'silent' }) });
-        fs.writeFileSync(ownerLogoFile, buf);
+        saveLogoBytes(buf);
         if (sock.user?.id) {
             await sock.updateProfilePicture(sock.user.id, buf).catch(() => {});
         }
@@ -1301,13 +1334,58 @@ async function resolveConnectionImage(sock, number) {
     try {
         const jid = sock.user?.id || `${number}@s.whatsapp.net`;
         const url = await sock.profilePictureUrl(jid, 'image');
-        if (url) return { image: { url } };
+        if (url) {
+            const resp = await fetch(url);
+            if (resp.ok) {
+                const arr = await resp.arrayBuffer();
+                const buf = Buffer.from(arr);
+                if (buf.length > 0) return { image: buf };
+            }
+        }
     } catch {}
 
     return null;
 }
 
-function attachEvents(sock, number, sessionFolder) {
+async function deliverConnectedCommands(sock, number, isReconnect = false) {
+    const sessionKey = `${number}_${sock.user?.id || ''}`;
+    if (!isReconnect && welcomeSentNumbers.has(sessionKey)) return;
+    welcomeSentNumbers.add(sessionKey);
+
+    await delay(1200);
+
+    const srvId = numberToServerId.get(number);
+    const srvName = serversState.find((s) => s.id === srvId)?.name || '';
+    const caption = buildConnectedWithCommandsCaption(number, srvName);
+    const imgSource = await resolveConnectionImage(sock, number);
+
+    const targets = new Set();
+    const cleanNum = normalizeDigits(number);
+    if (cleanNum) targets.add(`${cleanNum}@s.whatsapp.net`);
+    const userDigits = normalizeDigits(sock.user?.id || '');
+    if (userDigits) targets.add(`${userDigits}@s.whatsapp.net`);
+
+    for (const targetJid of targets) {
+        let sentOk = false;
+        if (imgSource) {
+            try {
+                await sendBotMessage(sock, targetJid, { ...imgSource, caption });
+                sentOk = true;
+            } catch (err) {
+                console.error(`Send image caption error to ${targetJid}:`, err.message);
+            }
+        }
+        if (!sentOk) {
+            try {
+                await sendBotMessage(sock, targetJid, { text: caption });
+            } catch (err) {
+                console.error(`Send text commands error to ${targetJid}:`, err.message);
+            }
+        }
+    }
+}
+
+function attachEvents(sock, number, sessionFolder, isReconnect = false) {
     sock.ev.on('contacts.upsert', (contacts) => {
         for (const c of contacts) {
             registerContactMapping(c);
@@ -1333,21 +1411,7 @@ function attachEvents(sock, number, sessionFolder) {
             try {
                 await sock.sendPresenceUpdate('available');
                 startKeepOnline(sock, number);
-
-                const srvId = numberToServerId.get(number);
-                const srvName = serversState.find((s) => s.id === srvId)?.name || '';
-                const caption = buildConnectedWithCommandsCaption(number, srvName);
-                const imgSource = await resolveConnectionImage(sock, number);
-
-                const payload = imgSource
-                    ? { ...imgSource, caption }
-                    : { text: caption };
-
-                const userJid = `${number}@s.whatsapp.net`;
-                await sendBotMessage(sock, userJid, payload).catch(() => {});
-                if (sock.user?.id && normalizeDigits(sock.user.id) !== number) {
-                    await sendBotMessage(sock, sock.user.id, payload).catch(() => {});
-                }
+                await deliverConnectedCommands(sock, number, isReconnect);
             } catch (e) {
                 console.error('Open event error:', e.message);
             }
@@ -1453,8 +1517,14 @@ async function waitForSocketReady(sock, timeoutMs = 15000) {
 async function startSocket(number, { freshSession = false, isReconnect = false } = {}) {
     const sessionFolder = path.join(sessionsRoot, number);
 
-    if (freshSession && fs.existsSync(sessionFolder)) {
-        fs.rmSync(sessionFolder, { recursive: true, force: true });
+    if (freshSession) {
+        welcomeSentNumbers.delete(`${number}_`);
+        for (const k of welcomeSentNumbers) {
+            if (k.startsWith(`${number}_`)) welcomeSentNumbers.delete(k);
+        }
+        if (fs.existsSync(sessionFolder)) {
+            fs.rmSync(sessionFolder, { recursive: true, force: true });
+        }
     }
 
     const prevSock = activeSockets.get(number);
@@ -1484,7 +1554,7 @@ async function startSocket(number, { freshSession = false, isReconnect = false }
 
     activeSockets.set(number, sock);
     sock.ev.on('creds.update', saveCreds);
-    attachEvents(sock, number, sessionFolder);
+    attachEvents(sock, number, sessionFolder, isReconnect);
 
     return sock;
 }
