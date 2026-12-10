@@ -6,16 +6,17 @@
     <title>SHAHID MD — Pairing Portal</title>
     <style>
         :root {
-            --bg-dark: #050a15;
-            --card-bg: rgba(13, 23, 42, 0.82);
-            --panel-bg: rgba(9, 16, 31, 0.85);
-            --border-color: rgba(56, 189, 248, 0.22);
-            --primary-blue: #38bdf8;
+            --bg-dark: #070b14;
+            --card-bg: #111827;
+            --panel-bg: #162033;
+            --border-color: #24324d;
+            --primary-blue: #3b82f6;
+            --primary-bright: #60a5fa;
             --accent-indigo: #818cf8;
-            --accent-cyan: #06b6d4;
-            --text-main: #f1f5f9;
-            --text-muted: #94a3b8;
-            --success: #22d3ee;
+            --text-main: #f3f4f6;
+            --text-muted: #9ca3af;
+            --success: #22c55e;
+            --cyan: #22d3ee;
             --danger: #f43f5e;
         }
 
@@ -28,11 +29,7 @@
         body {
             min-height: 100vh;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background:
-                radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.22), transparent 40%),
-                radial-gradient(circle at 85% 85%, rgba(99, 102, 241, 0.25), transparent 45%),
-                radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.08), transparent 60%),
-                var(--bg-dark);
+            background: var(--bg-dark);
             color: var(--text-main);
             display: flex;
             flex-direction: column;
@@ -41,47 +38,73 @@
 
         .topbar {
             width: 100%;
-            background: rgba(7, 13, 26, 0.85);
-            backdrop-filter: blur(12px);
+            background: #0d1322;
             border-bottom: 1px solid var(--border-color);
-            padding: 14px 20px;
+            padding: 12px 18px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             position: sticky;
             top: 0;
-            z-index: 10;
+            z-index: 20;
+        }
+
+        .brand-wrap {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .mini-circle-icon {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: var(--primary-blue);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            font-weight: 800;
+        }
+
+        .brand-text {
+            display: flex;
+            flex-direction: column;
+            text-align: right;
         }
 
         .brand {
             font-weight: 800;
-            font-size: 17px;
-            letter-spacing: 1px;
-            background: linear-gradient(90deg, #38bdf8, #818cf8);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+            font-size: 15px;
+            letter-spacing: 0.5px;
+            color: #ffffff;
+            line-height: 1.15;
+        }
+
+        .brand-sub {
+            font-size: 10.5px;
+            color: var(--text-muted);
         }
 
         .badge {
-            background: rgba(34, 211, 238, 0.12);
-            color: var(--success);
-            border: 1px solid rgba(34, 211, 238, 0.35);
-            padding: 5px 12px;
+            background: rgba(34, 197, 94, 0.12);
+            color: #4ade80;
+            border: 1px solid rgba(34, 197, 94, 0.3);
+            padding: 5px 11px;
             border-radius: 999px;
             font-size: 11px;
             font-weight: 700;
             display: flex;
             align-items: center;
             gap: 6px;
-            box-shadow: 0 0 15px rgba(34, 211, 238, 0.15);
         }
 
         .dot {
             width: 7px;
             height: 7px;
             border-radius: 50%;
-            background: var(--success);
-            box-shadow: 0 0 8px var(--success);
+            background: #22c55e;
             animation: pulse 1.6s infinite;
         }
 
@@ -92,192 +115,314 @@
 
         .wrap {
             width: 100%;
-            max-width: 440px;
-            padding: 24px 16px 40px;
+            max-width: 450px;
+            padding: 20px 14px 40px;
         }
 
         .card {
             background: var(--card-bg);
-            backdrop-filter: blur(16px);
             border: 1px solid var(--border-color);
-            border-radius: 24px;
-            padding: 26px 20px;
+            border-radius: 18px;
+            padding: 24px 18px;
             text-align: center;
-            box-shadow:
-                0 20px 50px rgba(0, 0, 0, 0.65),
-                inset 0 1px 0 rgba(255, 255, 255, 0.08);
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
         }
 
-        .logo {
-            width: 68px;
-            height: 68px;
+        /* حلقه دایره‌ای چرخان SHAHID MD */
+        .ring-wrap {
+            position: relative;
+            width: 96px;
+            height: 96px;
             margin: 0 auto 14px;
-            border-radius: 20px;
-            background: linear-gradient(135deg, #0284c7, #6366f1);
-            color: #ffffff;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 30px;
-            box-shadow: 0 10px 25px rgba(14, 165, 233, 0.35);
-            border: 1px solid rgba(255, 255, 255, 0.18);
+        }
+
+        .orbit-ring {
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: conic-gradient(
+                from 0deg,
+                #3b82f6,
+                #22d3ee,
+                #818cf8,
+                rgba(59, 130, 246, 0.14)
+            );
+            -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+            mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+            animation: spinRing 2.8s linear infinite;
+        }
+
+        .ring-center {
+            position: relative;
+            z-index: 2;
+            width: 74px;
+            height: 74px;
+            border-radius: 50%;
+            background: linear-gradient(145deg, #2563eb, #1d4ed8);
+            border: 2px solid rgba(147, 197, 253, 0.35);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+            box-shadow: 0 6px 20px rgba(37, 99, 235, 0.45);
+        }
+
+        .ring-title {
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            line-height: 1.15;
+        }
+
+        .ring-tag {
+            font-size: 8.5px;
+            opacity: 0.9;
+            margin-top: 2px;
+            font-weight: 700;
+        }
+
+        @keyframes spinRing {
+            to { transform: rotate(360deg); }
         }
 
         h1 {
-            font-size: 25px;
+            font-size: 24px;
             font-weight: 800;
+            color: var(--primary-bright);
             letter-spacing: 0.5px;
-            background: linear-gradient(90deg, #e0f2fe, #38bdf8, #a5b4fc);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
         }
 
         .sub {
-            margin: 6px 0 18px;
+            margin: 5px 0 16px;
             font-size: 13px;
             color: var(--text-muted);
         }
 
-        .srv-box {
+        .srv-panel {
             background: var(--panel-bg);
             border: 1px solid var(--border-color);
-            border-radius: 16px;
-            padding: 13px 14px;
+            border-radius: 14px;
+            padding: 13px 12px;
             margin-bottom: 14px;
+            text-align: right;
+        }
+
+        .srv-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            text-align: right;
-            gap: 10px;
+            margin-bottom: 10px;
+            gap: 8px;
+            flex-wrap: wrap;
         }
 
-        .srv-name {
+        .srv-heading {
+            font-size: 13px;
             font-weight: 700;
-            font-size: 13.5px;
-            color: #e2e8f0;
+            color: var(--text-main);
         }
 
-        .srv-meta {
-            margin-top: 5px;
-            font-size: 11.5px;
+        .srv-selected-pill {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: rgba(244, 63, 94, 0.15);
+            color: #fda4af;
+            border: 1px solid rgba(244, 63, 94, 0.35);
+        }
+
+        .srv-selected-pill.active {
+            background: rgba(34, 197, 94, 0.14);
+            color: #4ade80;
+            border-color: rgba(34, 197, 94, 0.35);
+        }
+
+        .srv-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+
+        .srv-btn {
+            background: #101827;
+            border: 1px solid #263552;
+            border-radius: 11px;
+            padding: 9px 10px;
+            color: var(--text-main);
+            text-align: right;
+            cursor: pointer;
+            transition: all 0.18s ease;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .srv-btn:hover {
+            border-color: var(--primary-bright);
+        }
+
+        .srv-btn.selected {
+            background: rgba(37, 99, 235, 0.24);
+            border-color: var(--primary-bright);
+            box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.35);
+        }
+
+        .srv-top-row {
             display: flex;
             align-items: center;
-            gap: 10px;
-        }
-
-        .active-txt {
-            color: var(--success);
-            font-weight: 700;
-        }
-
-        .limit-txt {
-            color: var(--accent-indigo);
-            font-weight: 700;
-        }
-
-        select {
-            background: #070d1a;
-            color: #e0f2fe;
-            border: 1px solid rgba(56, 189, 248, 0.45);
-            border-radius: 10px;
-            padding: 8px 10px;
+            justify-content: space-between;
             font-size: 12px;
-            font-weight: 600;
-            outline: none;
-            cursor: pointer;
-            transition: border-color 0.2s;
+            font-weight: 700;
         }
 
-        select:focus {
-            border-color: var(--primary-blue);
+        .srv-status-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #22c55e;
+        }
+
+        .srv-users {
+            font-size: 11px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .srv-users b {
+            color: var(--primary-bright);
         }
 
         .guide {
-            background: linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(99, 102, 241, 0.12));
-            border: 1px solid rgba(56, 189, 248, 0.28);
-            color: #cbd5e1;
-            border-radius: 14px;
-            padding: 12px 14px;
+            background: rgba(20, 83, 45, 0.28);
+            border: 1px solid rgba(34, 197, 94, 0.32);
+            color: #d1fae5;
+            border-radius: 12px;
+            padding: 11px 13px;
             font-size: 12px;
-            line-height: 1.75;
+            line-height: 1.7;
             text-align: right;
-            margin-bottom: 18px;
+            margin-bottom: 16px;
         }
 
         .guide b {
-            color: var(--primary-blue);
+            color: #60a5fa;
         }
 
         .lbl {
             text-align: left;
-            font-size: 12.5px;
+            font-size: 13px;
             font-weight: 700;
-            color: var(--primary-blue);
-            margin-bottom: 6px;
+            color: #e5e7eb;
+            margin-bottom: 7px;
             direction: ltr;
-            letter-spacing: 0.3px;
         }
 
-        input {
-            width: 100%;
-            padding: 13px 14px;
-            border-radius: 12px;
-            border: 1px solid rgba(148, 163, 184, 0.25);
-            background: var(--panel-bg);
-            color: #f8fafc;
+        .phone-box {
+            position: relative;
+            display: flex;
+            align-items: center;
+            direction: ltr;
+            margin-bottom: 6px;
+        }
+
+        .phone-icon {
+            position: absolute;
+            left: 14px;
             font-size: 15px;
+            color: #9ca3af;
+            pointer-events: none;
+            user-select: none;
+        }
+
+        .phone-input {
+            width: 100%;
+            padding: 13px 14px 13px 40px;
+            border-radius: 10px;
+            border: 1.5px solid var(--primary-blue);
+            background: var(--panel-bg);
+            color: transparent;
+            caret-color: #60a5fa;
+            font-size: 15px;
+            letter-spacing: 1px;
             direction: ltr;
             text-align: left;
-            margin-bottom: 5px;
             outline: none;
-            transition: all 0.2s ease;
         }
 
-        input:focus {
-            border-color: var(--primary-blue);
-            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+        .phone-input::placeholder {
+            color: #6b7280;
+            letter-spacing: 0.4px;
+        }
+
+        .phone-mask-overlay {
+            position: absolute;
+            left: 40px;
+            right: 14px;
+            font-size: 15px;
+            letter-spacing: 1px;
+            color: #9ca3af;
+            pointer-events: none;
+            user-select: none;
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .code-input {
+            width: 100%;
+            padding: 12px 14px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: var(--panel-bg);
+            color: var(--primary-bright);
             font-weight: 700;
             letter-spacing: 2px;
-            color: var(--accent-indigo);
-            border-color: rgba(129, 140, 248, 0.4);
+            font-size: 14px;
+            direction: ltr;
+            text-align: left;
+            margin-bottom: 6px;
+            outline: none;
         }
 
         .hint {
             text-align: left;
             font-size: 11px;
             color: var(--text-muted);
-            margin-bottom: 15px;
+            margin-bottom: 14px;
             direction: ltr;
+            display: flex;
+            align-items: center;
+            gap: 5px;
         }
 
         .btn-gen {
             width: 100%;
             padding: 14px;
             border: none;
-            border-radius: 13px;
-            background: linear-gradient(90deg, #0284c7, #3b82f6, #6366f1);
+            border-radius: 10px;
+            background: var(--primary-blue);
             color: #ffffff;
             font-size: 15px;
             font-weight: 700;
             cursor: pointer;
-            box-shadow: 0 8px 24px rgba(37, 99, 235, 0.38);
-            transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s;
+            transition: background 0.2s ease, opacity 0.2s ease;
         }
 
         .btn-gen:hover:not(:disabled) {
-            transform: translateY(-1px);
-            box-shadow: 0 12px 28px rgba(56, 189, 248, 0.45);
-        }
-
-        .btn-gen:active:not(:disabled) {
-            transform: translateY(0);
+            background: #2563eb;
         }
 
         .btn-gen:disabled {
-            opacity: 0.6;
+            background: #273449;
+            color: #94a3b8;
             cursor: not-allowed;
         }
 
@@ -299,55 +444,48 @@
 
         .status-msg.info {
             display: block;
-            background: rgba(34, 211, 238, 0.12);
-            border: 1px solid rgba(34, 211, 238, 0.35);
-            color: #a5f3fc;
+            background: rgba(59, 130, 246, 0.14);
+            border: 1px solid rgba(96, 165, 250, 0.35);
+            color: #bfdbfe;
         }
 
         .code-out {
-            margin-top: 15px;
-            padding: 16px;
-            border-radius: 14px;
+            margin-top: 14px;
+            padding: 15px;
+            border-radius: 10px;
             background: var(--panel-bg);
-            border: 1.5px dashed rgba(56, 189, 248, 0.5);
-            color: var(--success);
-            font-size: 22px;
+            border: 1px solid var(--border-color);
+            color: var(--cyan);
+            font-size: 20px;
             font-weight: 800;
             letter-spacing: 3px;
             direction: ltr;
-            min-height: 58px;
+            min-height: 54px;
             display: flex;
             align-items: center;
             justify-content: center;
-            text-shadow: 0 0 16px rgba(34, 211, 238, 0.35);
         }
 
         .btn-copy {
             display: none;
             width: 100%;
             margin-top: 10px;
-            padding: 12px;
-            border-radius: 12px;
-            border: 1px solid rgba(56, 189, 248, 0.45);
-            background: rgba(56, 189, 248, 0.14);
-            color: #7dd3fc;
-            font-size: 14px;
+            padding: 11px;
+            border-radius: 10px;
+            border: 1px solid rgba(96, 165, 250, 0.45);
+            background: rgba(59, 130, 246, 0.15);
+            color: #93c5fd;
+            font-size: 13.5px;
             font-weight: 700;
             cursor: pointer;
-            transition: background 0.2s, color 0.2s;
-        }
-
-        .btn-copy:hover {
-            background: rgba(56, 189, 248, 0.25);
-            color: #ffffff;
         }
 
         .ft {
             margin-top: 18px;
-            padding-top: 14px;
-            border-top: 1px solid rgba(148, 163, 184, 0.14);
+            padding-top: 13px;
+            border-top: 1px solid var(--border-color);
             font-size: 12px;
-            color: var(--primary-blue);
+            color: var(--primary-bright);
             font-weight: 700;
         }
 
@@ -362,43 +500,61 @@
 </head>
 <body>
     <div class="topbar">
-        <div class="brand">SHAHID MD</div>
-        <div class="badge"><span class="dot"></span> ONLINE • 139 CMDS</div>
+        <div class="brand-wrap">
+            <div class="mini-circle-icon">S</div>
+            <div class="brand-text">
+                <div class="brand">SHAHID MD</div>
+                <div class="brand-sub">WhatsApp Pairing Gateway</div>
+            </div>
+        </div>
+        <div class="badge"><span class="dot"></span> ONLINE • 10 SERVERS</div>
     </div>
 
     <div class="wrap">
         <div class="card">
-            <div class="logo">💎</div>
-            <h1>SHAHID MD</h1>
-            <div class="sub">Fast WhatsApp Bot Pairing Portal</div>
-
-            <div class="srv-box">
-                <div>
-                    <div class="srv-name" id="srvTitle">Server 01 — SHAHID MD</div>
-                    <div class="srv-meta">
-                        <span class="active-txt">● ACTIVE</span>
-                        <span class="limit-txt">TAG: SHAHIDMD</span>
-                    </div>
+            <div class="ring-wrap">
+                <div class="orbit-ring"></div>
+                <div class="ring-center">
+                    <div class="ring-title">SHAHID MD</div>
+                    <div class="ring-tag">PAIRING</div>
                 </div>
-                <select id="srvSelect" onchange="changeSrv()">
-                    <option value="Server 01 — SHAHID MD">Server 01</option>
-                    <option value="Server 02 — SHAHIDMD">Server 02</option>
-                </select>
+            </div>
+
+            <h1>SHAHID MD</h1>
+            <div class="sub">Generate Your Pairing Code</div>
+
+            <div class="srv-panel">
+                <div class="srv-header">
+                    <div class="srv-heading">Select a Server (1–10)</div>
+                    <div class="srv-selected-pill" id="selectedSrvBadge">سرور انتخاب نشده</div>
+                </div>
+                <div class="srv-grid" id="serversGrid"></div>
             </div>
 
             <div class="guide">
-                سرور را انتخاب کنید، شماره واتساپ را همراه با کد کشور وارد نمایید و دکمه دریافت کد را بزنید. پس از وارد کردن کد در واتساپ، پیام <b>«شما وصل شدید»</b> دریافت می‌کنید و می‌توانید <b>.menu</b> یا <b>.Shahid</b> بفرستید.
+                ابتدا یکی از <b>۱۰ سرور</b> را انتخاب کنید تا دکمه ارسال کد باز شود، سپس شماره را وارد کرده و روی <b>Generate Pair Code</b> بزنید تا کد تایید <b>SHAHID MD</b> ارسال شود.
             </div>
 
             <div class="lbl">WhatsApp Number</div>
-            <input id="phone" type="tel" inputmode="numeric" placeholder="93747507719">
-            <div class="hint">Include country code without + (e.g., 93 for Afghanistan, 92 for Pakistan)</div>
+            <div class="phone-box">
+                <span class="phone-icon">📞</span>
+                <input
+                    id="phone"
+                    class="phone-input"
+                    type="tel"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    oninput="updatePhoneMask()"
+                >
+                <div class="phone-mask-overlay" id="phoneMask">92342758xxxxx</div>
+            </div>
+            <div class="hint">💡 Include country code (e.g., 92 for Pakistan, 93 for Afghanistan)</div>
 
-            <div class="lbl">Custom Pair Code</div>
+            <div class="lbl">Pair Code</div>
             <input id="pairCodeInput" class="code-input" type="text" value="SHAHIDMD" maxlength="8" placeholder="SHAHIDMD">
-            <div class="hint">Default pairing code: SHAHIDMD</div>
+            <div class="hint">🔑 Default pairing code: SHAHIDMD</div>
 
-            <button class="btn-gen" id="genBtn" onclick="getCode()">🔑 Generate Pair Code</button>
+            <button class="btn-gen" id="genBtn" onclick="getCode()" disabled>🔒 ابتدا سرور را انتخاب کنید</button>
 
             <div class="status-msg" id="statusMsg"></div>
 
@@ -417,11 +573,100 @@
 
         document.getElementById('siteLink').innerText = BASE_URL;
 
+        const SERVERS = [
+            { id: 1, name: 'Server 01', connected: 0, limit: 50 },
+            { id: 2, name: 'Server 02', connected: 0, limit: 50 },
+            { id: 3, name: 'Server 03', connected: 0, limit: 50 },
+            { id: 4, name: 'Server 04', connected: 0, limit: 50 },
+            { id: 5, name: 'Server 05', connected: 0, limit: 50 },
+            { id: 6, name: 'Server 06', connected: 0, limit: 50 },
+            { id: 7, name: 'Server 07', connected: 0, limit: 50 },
+            { id: 8, name: 'Server 08', connected: 0, limit: 50 },
+            { id: 9, name: 'Server 09', connected: 0, limit: 50 },
+            { id: 10, name: 'Server 10', connected: 0, limit: 50 }
+        ];
+
+        let selectedServerId = null;
         let timer = null;
         let lastCleanCode = 'SHAHIDMD';
 
-        function changeSrv() {
-            document.getElementById('srvTitle').innerText = document.getElementById('srvSelect').value;
+        function formatHiddenPhoneDisplay(digits) {
+            if (!digits) return '92342758xxxxx';
+            const visiblePrefix = digits.slice(0, Math.min(4, digits.length));
+            const hiddenLen = Math.max(5, digits.length - visiblePrefix.length);
+            return visiblePrefix + 'x'.repeat(hiddenLen);
+        }
+
+        function updatePhoneMask() {
+            const input = document.getElementById('phone');
+            const clean = input.value.replace(/[^0-9]/g, '');
+            if (input.value !== clean) input.value = clean;
+            document.getElementById('phoneMask').innerText = formatHiddenPhoneDisplay(clean);
+        }
+
+        function renderServers() {
+            const grid = document.getElementById('serversGrid');
+            grid.innerHTML = '';
+
+            SERVERS.forEach((srv) => {
+                const isSelected = srv.id === selectedServerId;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'srv-btn' + (isSelected ? ' selected' : '');
+                btn.onclick = () => selectServer(srv.id);
+                btn.innerHTML = `
+                    <div class="srv-top-row">
+                        <span>${srv.name}</span>
+                        <span class="srv-status-dot"></span>
+                    </div>
+                    <div class="srv-users">
+                        <span>متصل: <b>${srv.connected}</b>/${srv.limit}</span>
+                        <span>SHAHID MD</span>
+                    </div>
+                `;
+                grid.appendChild(btn);
+            });
+        }
+
+        function updateActionButtonState() {
+            const btn = document.getElementById('genBtn');
+            const badge = document.getElementById('selectedSrvBadge');
+            if (timer) return;
+
+            if (!selectedServerId) {
+                btn.disabled = true;
+                btn.innerText = '🔒 ابتدا سرور را انتخاب کنید';
+                badge.className = 'srv-selected-pill';
+                badge.innerText = 'سرور انتخاب نشده';
+            } else {
+                const srv = SERVERS.find((s) => s.id === selectedServerId);
+                btn.disabled = false;
+                btn.innerText = `🔑 Generate Pair Code (${srv.name})`;
+                badge.className = 'srv-selected-pill active';
+                badge.innerText = `${srv.name} (${srv.connected} متصل)`;
+            }
+        }
+
+        function selectServer(id) {
+            selectedServerId = id;
+            renderServers();
+            updateActionButtonState();
+            const srv = SERVERS.find((s) => s.id === id);
+            showStatus(`${srv.name} انتخاب شد (${srv.connected} متصل). شماره را وارد کرده و کد تایید را دریافت کنید.`, 'info');
+        }
+
+        async function loadLiveServers() {
+            try {
+                const res = await fetch(BASE_URL + '/servers');
+                const data = await res.json();
+                if (res.ok && Array.isArray(data.servers) && data.servers.length) {
+                    SERVERS.splice(0, SERVERS.length, ...data.servers);
+                    renderServers();
+                    updateActionButtonState();
+                }
+            } catch {
+                // در صورت عدم دسترسی موقت به سرور، مقادیر فعلی حفظ می‌شوند
+            }
         }
 
         function showStatus(text, type = 'info') {
@@ -446,8 +691,8 @@
                 left--;
                 if (left <= 0) {
                     clearInterval(timer);
-                    btn.disabled = false;
-                    btn.innerText = '🔑 Generate Pair Code';
+                    timer = null;
+                    updateActionButtonState();
                 } else {
                     btn.innerText = '⏳ Wait ' + left + 's';
                 }
@@ -456,12 +701,17 @@
 
         function resetButtonNow() {
             clearInterval(timer);
-            const btn = document.getElementById('genBtn');
-            btn.disabled = false;
-            btn.innerText = '🔑 Generate Pair Code';
+            timer = null;
+            updateActionButtonState();
         }
 
         async function getCode() {
+            if (!selectedServerId) {
+                showStatus('لطفاً ابتدا یکی از ۱۰ سرور را انتخاب کنید تا دکمه باز شود.', 'error');
+                updateActionButtonState();
+                return;
+            }
+
             const rawPhone = document.getElementById('phone').value.trim();
             const number = rawPhone.replace(/[^0-9]/g, '');
             const codeInput = document.getElementById('pairCodeInput').value.trim().toUpperCase() || 'SHAHIDMD';
@@ -471,7 +721,7 @@
             hideStatus();
 
             if (!number || number.length < 8) {
-                showStatus('لطفاً شماره واتساپ را همراه با کد کشور (مثلاً 93747507719) وارد کنید.', 'error');
+                showStatus('لطفاً شماره واتساپ را همراه با کد کشور وارد کنید.', 'error');
                 return;
             }
 
@@ -484,22 +734,28 @@
                 const res = await fetch(BASE_URL + '/pair', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ number, code: codeInput })
+                    body: JSON.stringify({
+                        number,
+                        code: codeInput,
+                        serverId: selectedServerId
+                    })
                 });
                 const data = await res.json();
 
                 if (res.ok && data.code) {
+                    await loadLiveServers();
+
+                    const srv = SERVERS.find((s) => s.id === selectedServerId);
                     lastCleanCode = data.rawCode || data.code.replace(/-/g, '');
                     codeBox.style.color = '#22d3ee';
                     codeBox.innerText = data.code;
                     copyBtn.innerText = '📋 Copy Pairing Code';
                     copyBtn.style.display = 'block';
 
-                    if (data.message) {
-                        showStatus(data.message, 'info');
-                    } else {
-                        showStatus('✅ کد آماده است! کد بالا را کپی کرده و در بخش Linked Devices واتساپ وارد کنید.', 'info');
-                    }
+                    showStatus(
+                        data.message || `✅ کد تایید برای ${srv ? srv.name : 'سرور'} (${formatHiddenPhoneDisplay(number)}) ارسال شد.`,
+                        'info'
+                    );
                 } else {
                     resetButtonNow();
                     codeBox.style.color = '#f43f5e';
@@ -529,6 +785,11 @@
                 showStatus('کد شما: ' + toCopy, 'info');
             }
         }
+
+        updatePhoneMask();
+        renderServers();
+        updateActionButtonState();
+        loadLiveServers();
     </script>
 </body>
 </html>
